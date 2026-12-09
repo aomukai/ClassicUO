@@ -69,16 +69,37 @@ namespace ClassicUO
         public IPluginHost PluginHost { get; private set; }
         public GraphicsDeviceManager GraphicManager { get; }
 
+        internal Point UiSize
+        {
+            get
+            {
+                int width = GraphicManager.PreferredBackBufferWidth;
+                int height = GraphicManager.PreferredBackBufferHeight;
+                if (Scene is LoginScene)
+                    return LoginScene.GetUiSize(width, height);
+
+                float scale = DpiScale;
+                return new Point((int)(width / scale), (int)(height / scale));
+            }
+        }
+
         public Rectangle ClientBounds
         {
             get
             {
-                var window_rectangle = Window.ClientBounds;
+                var bounds = Window.ClientBounds;
+                if (Scene is LoginScene)
+                {
+                    Point size = UiSize;
+                    return new Rectangle(bounds.X, bounds.Y, size.X, size.Y);
+                }
+
+                float scale = DpiScale;
                 return new Rectangle(
-                    window_rectangle.X,
-                    window_rectangle.Y,
-                    (int)((float)(window_rectangle.Width) / DpiScale),
-                    (int)((float)(window_rectangle.Height) / DpiScale)
+                    bounds.X,
+                    bounds.Y,
+                    (int)(bounds.Width / scale),
+                    (int)(bounds.Height / scale)
                 );
             }
         }
@@ -301,14 +322,7 @@ namespace ClassicUO
                 SetWindowPositionBySettings();
             }
 
-            WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
-
-            if (viewport != null && ProfileManager.CurrentProfile.GameWindowFullSize)
-            {
-                viewport.ResizeGameWindow(new Point(width, height));
-                viewport.X = -5;
-                viewport.Y = -5;
-            }
+            UIManager.GetGump<WorldViewportGump>()?.FitWindow();
         }
 
         public void MaximizeWindow()
@@ -467,7 +481,8 @@ namespace ClassicUO
                 GraphicsDevice,
                 new Rectangle(0, 0, GraphicManager.PreferredBackBufferWidth, GraphicManager.PreferredBackBufferHeight),
                 Scene.Camera.Bounds,
-                DpiScale
+                DpiScale,
+                Scene is LoginScene ? UiSize : null
             );
 
             Profiler.EndFrame();
@@ -576,14 +591,10 @@ namespace ClassicUO
 
             SetWindowSize(width, height);
 
-            WorldViewportGump viewport = UIManager.GetGump<WorldViewportGump>();
+            if (Scene is LoginScene login)
+                login.FitWindow();
 
-            if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
-            {
-                viewport.ResizeGameWindow(new Point(width, height));
-                viewport.X = -5;
-                viewport.Y = -5;
-            }
+            UIManager.GetGump<WorldViewportGump>()?.FitWindow();
         }
 
         private bool HandleSdlEvent(IntPtr userData, SDL_Event* sdlEvent)
@@ -628,6 +639,7 @@ namespace ClassicUO
                     break;
 
                 case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST:
+                    Keyboard.ClearHeldKeys();
                     Plugin.OnFocusLost();
                     break;
 
@@ -643,6 +655,13 @@ namespace ClassicUO
                         )
                     )
                     {
+                        // Check focus before a text control can dismiss itself in response to the key.
+                        if (Scene is GameScene && SanctuaryMenu.HandleKey(UO.World, sdlEvent->key))
+                        {
+                            _ignoreNextTextInput = true;
+                            break;
+                        }
+
                         _ignoreNextTextInput = false;
 
                         UIManager.KeyboardFocusControl?.InvokeKeyDown(

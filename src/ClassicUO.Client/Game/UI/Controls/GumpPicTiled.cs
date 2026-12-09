@@ -70,6 +70,8 @@ namespace ClassicUO.Game.UI.Controls
 
         public ushort Hue { get; set; }
 
+        public bool Stretch { get; set; }
+
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
             float layerDepth = layerDepthRef;
@@ -81,17 +83,16 @@ namespace ClassicUO.Game.UI.Controls
             if (texture != null)
             {                
                 var sourceRectangle = gumpInfo.UV;
+                var destination = new Rectangle(x, y, Width, Height);
                 renderLists.AddGumpWithAtlas
                 (
                     (batcher) =>
                     {
-                        batcher.DrawTiled(
-                            texture,
-                            new Rectangle(x, y, Width, Height),
-                            sourceRectangle,
-                            hueVector,
-                            layerDepth
-                        );
+                        if (Stretch)
+                            batcher.Draw(texture, destination, sourceRectangle, hueVector, layerDepth);
+                        else
+                            batcher.DrawTiled(texture, destination, sourceRectangle, hueVector, layerDepth);
+
                         return true;
                     }
                 );
@@ -123,6 +124,12 @@ namespace ClassicUO.Game.UI.Controls
             if (height == 0)
             {
                 height = gumpInfo.UV.Height;
+            }
+
+            if (Stretch)
+            {
+                return x >= 0 && x < width && y >= 0 && y < height
+                    && Client.Game.UO.Gumps.PixelCheck(Graphic, x * gumpInfo.UV.Width / width, y * gumpInfo.UV.Height / height);
             }
 
             while (x > gumpInfo.UV.Width && width > gumpInfo.UV.Width)

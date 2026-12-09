@@ -11,6 +11,13 @@ namespace ClassicUO.Game.GameObjects
 {
     internal sealed partial class Land
     {
+        private const int VillageX = 3976, VillageY = 546, VillageTilePixels = 32;
+        private static Texture2D _villageGround;
+
+        internal bool HasDaggerVillageGround => World.MapIndex == 1
+            && X >= VillageX && X < VillageX + 64 && Y >= VillageY && Y < VillageY + 48
+            && !TileData.IsWet;
+
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
         {
             if (!AllowedToDraw || IsDestroyed)
@@ -119,18 +126,47 @@ namespace ClassicUO.Game.GameObjects
                         scale = new Vector2(1.1f + sin * 0.1f, 1.1f + cos * 0.5f * 0.1f);
                     }
 
-                    batcher.Draw(
-                        artInfo.Texture,
-                        pos,
-                        artInfo.UV,
-                        hueVec,
-                        0f,
-                        Vector2.Zero,
-                        scale,
-                        SpriteEffects.None,
-                        depth + 0.5f
-                    );
+                    if (HasDaggerVillageGround)
+                    {
+                        // The stock diamond sprite includes an extra edge pixel. Clip the
+                        // base snow to the same quad as the painted layer at tile joins.
+                        UltimaBatcher2D.YOffsets flat = default;
+                        batcher.DrawStretchedLand(artInfo.Texture, pos, artInfo.UV, ref flat,
+                            ref NormalTop, ref NormalRight, ref NormalLeft, ref NormalBottom,
+                            hueVec, depth + 0.5f, diamondArt: true);
+                    }
+                    else
+                    {
+                        batcher.Draw(
+                            artInfo.Texture,
+                            pos,
+                            artInfo.UV,
+                            hueVec,
+                            0f,
+                            Vector2.Zero,
+                            scale,
+                            SpriteEffects.None,
+                            depth + 0.5f
+                        );
+                    }
                 }
+            }
+
+            if (HasDaggerVillageGround)
+            {
+                if (_villageGround == null || _villageGround.IsDisposed)
+                {
+                    using var stream = typeof(Land).Assembly.GetManifestResourceStream("Sanctuary.World.DaggerVillageGround.png");
+                    _villageGround = Texture2D.FromStream(batcher.GraphicsDevice, stream);
+                }
+
+                // Use the very same four corners as the underlying land. A flat tile's
+                // screen position already includes its elevation, a stretched tile's does not.
+                var offsets = IsStretched ? YOffsets : default;
+                var source = new Rectangle((X - VillageX) * VillageTilePixels, (Y - VillageY) * VillageTilePixels,
+                    VillageTilePixels, VillageTilePixels);
+                batcher.DrawStretchedLand(_villageGround, new Vector2(posX, posY), source,
+                    ref offsets, ref NormalTop, ref NormalRight, ref NormalLeft, ref NormalBottom, hueVec, depth + 0.505f);
             }
 
             return true;

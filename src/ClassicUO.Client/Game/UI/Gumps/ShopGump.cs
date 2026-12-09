@@ -12,6 +12,7 @@ using ClassicUO.Renderer.Animations;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
+using Sanctuary;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -39,6 +40,7 @@ namespace ClassicUO.Game.UI.Gumps
             _transactionScrollArea;
         private readonly Label _totalLabel,
             _playerGoldLabel;
+        private readonly Label _emptyTradeList;
         private readonly DataBox _transactionDataBox;
         private readonly Dictionary<uint, TransactionItem> _transactionItems;
         private bool _updateTotal;
@@ -62,10 +64,13 @@ namespace ClassicUO.Game.UI.Gumps
 
         private const int RIGHT_OFFSET = 32;
         private const int RIGHT_BOTTOM_HEIGHT = 93;
+        public const int TradeWidth = 596, TradeHeight = 404;
 
-        public ShopGump(World world, uint serial, bool isBuyGump, int x, int y) : base(world, serial, 0) //60 is the base height, original size
+        public ShopGump(World world, uint serial, bool isBuyGump, int x, int y, bool identify = false,
+            VendorShopTabs tabs = VendorShopTabs.None, string title = null) : base(world, serial, 0)
         {
-            int height = ProfileManager.CurrentProfile.VendorGumpHeight;
+            int height = identify ? Math.Clamp(Client.Game.ClientBounds.Height - 275, 115, 270)
+                : ProfileManager.CurrentProfile.VendorGumpHeight;
 
             X = x;
             Y = y;
@@ -78,6 +83,44 @@ namespace ClassicUO.Game.UI.Gumps
             _transactionItems = new Dictionary<uint, TransactionItem>();
             _shopItems = new Dictionary<uint, ShopItem>();
             _updateTotal = false;
+
+            IsTabbed = tabs != VendorShopTabs.None;
+            if (IsTabbed)
+            {
+                Width = TradeWidth;
+                Height = TradeHeight;
+                Add(new SanctuaryBackdrop("character-frame", Width, Height, headerHeight: 59));
+                Add(new Label(title, true, 0x481, 470, font: 1) { X = 26, Y = 24 });
+                Add(new SanctuarySheetButton(514, 20, 58, "Close", Dispose));
+
+                Add(new SanctuarySheetButton(26, 65, 85, "Buy",
+                    () => AvatarDialogueClient.RequestShopTab(LocalSerial, VendorShopTabs.Buy), primary: IsBuyGump)
+                { AcceptMouseInput = !IsBuyGump && (tabs & VendorShopTabs.Buy) != 0 });
+                Add(new SanctuarySheetButton(117, 65, 85, "Sell",
+                    () => AvatarDialogueClient.RequestShopTab(LocalSerial, VendorShopTabs.Sell), primary: !IsBuyGump)
+                { AcceptMouseInput = IsBuyGump && (tabs & VendorShopTabs.Sell) != 0 });
+
+                Add(new Label("Selected items", true, 0x481, font: 1) { X = 335, Y = 71 });
+                Add(new Line(27, 99, 541, 1, 0xFF557B98) { AcceptMouseInput = false });
+                Add(new Line(307, 100, 1, 249, 0xFF557B98) { AcceptMouseInput = false });
+
+                _shopScrollArea = Add(new ScrollArea(27, 106, 268, 238, true));
+                _emptyTradeList = Add(new Label(IsBuyGump ? "This merchant is out of stock." :
+                    "This merchant won’t buy anything in your pack.", true, 0x481, 255, font: 1)
+                    { X = 31, Y = 126 });
+
+                _transactionScrollArea = Add(new ScrollArea(326, 106, 242, 202, true));
+                _transactionDataBox = _transactionScrollArea.Add(new DataBox(0, 0, 1, 1) { WantUpdateSize = true });
+
+                Add(new Label(IsBuyGump ? "Cost" : "Payment", true, 0x481, font: 1) { X = 335, Y = 324 });
+                _totalLabel = Add(new Label("0", true, 0x481, font: 1) { X = 414, Y = 324 });
+                Add(new Label("Gold", true, 0x481, font: 1) { X = 31, Y = 366 });
+                _playerGoldLabel = Add(new Label(World.Player.Gold.ToString(), true, 0x481, font: 1) { X = 94, Y = 366 });
+                Add(new SanctuarySheetButton(335, 356, 128, IsBuyGump ? "Buy selected" : "Sell selected",
+                    () => OnButtonClick((int)Buttons.Accept), primary: true));
+                Add(new SanctuarySheetButton(471, 356, 93, "Clear", () => OnButtonClick((int)Buttons.Clear)));
+                return;
+            }
 
             WantUpdateSize = true;
 
@@ -115,7 +158,7 @@ namespace ClassicUO.Game.UI.Gumps
             Add(_leftBottom);
 
             int rightX = artInfoLeft.UV.Width - RIGHT_OFFSET;
-            int rightY = artInfoLeft.UV.Height / 2 - RIGHT_OFFSET;
+            int rightY = identify ? 40 : artInfoLeft.UV.Height / 2 - RIGHT_OFFSET;
             offset = new Rectangle(0, 0, artInfoRight.UV.Width, LEFT_TOP_HEIGHT);
             GumpPicTexture rightTop = new GumpPicTexture(
                 graphicRight,
@@ -149,8 +192,24 @@ namespace ClassicUO.Game.UI.Gumps
             );
             Add(_rightBottom);
 
+            if (identify)
+            {
+                leftTop.IsVisible = _leftMiddle.IsVisible = _leftBottom.IsVisible = false;
+                rightTop.IsVisible = _rightMiddle.IsVisible = _rightBottom.IsVisible = false;
+                Add(new SanctuaryBackdrop("character-frame", rightX, _leftBottom.Y + _leftBottom.Height));
+                Add(new SanctuaryBackdrop("character-frame", rightTop.Width,
+                    _rightBottom.Y + _rightBottom.Height - rightY) { X = rightX, Y = rightY });
+                Add(new Label("Identify equipment", true, 0x481, font: 1) { X = RIGHT_OFFSET + 5, Y = 19 });
+                Add(new Label("Double-click to select an item", true, 0x481, font: 1) { X = RIGHT_OFFSET + 5, Y = 40 });
+                Add(new Label("Selected items", true, 0x481, font: 1) { X = rightX + RIGHT_OFFSET, Y = rightY + 26 });
+                Add(new Line(RIGHT_OFFSET - 5, _leftMiddle.Y, rightX - RIGHT_OFFSET + 2, _leftMiddle.Height,
+                    0xFFC3DAEC) { AcceptMouseInput = false });
+                Add(new Line(rightX + 18, _rightMiddle.Y, rightTop.Width - 37, _rightMiddle.Height,
+                    0xFFC3DAEC) { AcceptMouseInput = false });
+            }
+
             _shopScrollArea = new ScrollArea(
-                RIGHT_OFFSET,
+                identify ? RIGHT_OFFSET - 6 : RIGHT_OFFSET,
                 _leftMiddle.Y,
                 artInfoLeft.UV.Width - RIGHT_OFFSET * 2 + 5,
                 _leftMiddle.Height + 50,
@@ -174,7 +233,7 @@ namespace ClassicUO.Game.UI.Gumps
             _transactionDataBox.WantUpdateSize = true;
             _transactionScrollArea.Add(_transactionDataBox);
 
-            _totalLabel = new Label("0", true, 0x0386, 0, 1)
+            _totalLabel = new Label("0", true, identify ? (ushort)0x481 : (ushort)0x0386, 0, 1)
             {
                 X = RIGHT_OFFSET + rightTop.X + 32 + 4,
                 Y = _rightBottom.Y + _rightBottom.Height - 32 * 3 + 15,
@@ -227,6 +286,18 @@ namespace ClassicUO.Game.UI.Gumps
             };
             Add(_accept);
             Add(_clear);
+            if (identify)
+            {
+                _accept.IsVisible = _clear.IsVisible = false;
+                Add(new SanctuarySheetButton(rightX + RIGHT_OFFSET, _accept.Y, 100, "Appraise",
+                    () => OnButtonClick((int)Buttons.Accept), primary: true));
+                Add(new SanctuarySheetButton(rightX + RIGHT_OFFSET + 108, _accept.Y, 62, "Clear",
+                    () => OnButtonClick((int)Buttons.Clear)));
+                var fee = Add(new Label("Fee (gold)", true, 0x481, font: 1)
+                    { X = rightX + RIGHT_OFFSET, Y = _accept.Y - 27 });
+                _totalLabel.X = rightX + RIGHT_OFFSET + 85;
+                _totalLabel.Y = fee.Y;
+            }
 
             HitBox leftUp = new HitBox(
                 (leftTop.X + leftTop.Width) - 50,
@@ -286,6 +357,11 @@ namespace ClassicUO.Game.UI.Gumps
             Add(_leftDown);
             Add(rightUp);
             Add(_rightDown);
+            if (identify)
+            {
+                leftUp.IsVisible = _leftDown.IsVisible = rightUp.IsVisible = _rightDown.IsVisible = false;
+                _expander.IsVisible = false;
+            }
 
             _minHeight = artInfoLeft.UV.Height - (LEFT_BOTTOM_HEIGHT + LEFT_TOP_HEIGHT);
             _minHeightRight = artInfoRight.UV.Height - (RIGHT_BOTTOM_HEIGHT + LEFT_TOP_HEIGHT);
@@ -312,6 +388,7 @@ namespace ClassicUO.Game.UI.Gumps
         }
 
         public bool IsBuyGump { get; }
+        public bool IsTabbed { get; }
 
         //public void SetIfNameIsFromCliloc(Item it, bool fromcliloc)
         //{
@@ -358,6 +435,10 @@ namespace ClassicUO.Game.UI.Gumps
             shopItem.MouseUp += ShopItem_MouseClick;
             shopItem.MouseDoubleClick += ShopItem_MouseDoubleClick;
             _shopItems.Add(serial, shopItem);
+            if (_emptyTradeList != null)
+            {
+                _emptyTradeList.IsVisible = false;
+            }
         }
 
         public void SetNameTo(Item item, string name)
@@ -425,7 +506,7 @@ namespace ClassicUO.Game.UI.Gumps
                 WantUpdateSize = true;
             }
 
-            if (_shopItems.Count == 0)
+            if (!IsTabbed && _shopItems.Count == 0)
             {
                 Dispose();
             }
@@ -592,6 +673,11 @@ namespace ClassicUO.Game.UI.Gumps
             switch ((Buttons)buttonID)
             {
                 case Buttons.Accept:
+                    if (IsTabbed && _transactionItems.Count == 0)
+                    {
+                        break;
+                    }
+
                     Tuple<uint, ushort>[] items = _transactionItems
                         .Select(t => new Tuple<uint, ushort>(t.Key, (ushort)t.Value.Amount))
                         .ToArray();
@@ -667,7 +753,7 @@ namespace ClassicUO.Game.UI.Gumps
                     _name = new Label(
                         subname,
                         true,
-                        0x219,
+                        gump.IsTabbed ? (ushort)0x481 : (ushort)0x219,
                         110,
                         1,
                         FontStyle.None,
@@ -691,7 +777,7 @@ namespace ClassicUO.Game.UI.Gumps
                     _amountLabel = new Label(
                         count.ToString(),
                         true,
-                        0x0219,
+                        gump.IsTabbed ? (ushort)0x481 : (ushort)0x0219,
                         35,
                         1,
                         FontStyle.None,

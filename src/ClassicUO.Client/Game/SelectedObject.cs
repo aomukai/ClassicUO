@@ -11,12 +11,30 @@ namespace ClassicUO.Game
     {
         public static Point TranslatedMousePositionByViewport;
         public static BaseGameObject Object;
+        public static GameObject Ground;
         public static BaseGameObject LastLeftDownObject;
         public static Entity HealthbarObject;
         public static Item SelectedContainer;
         public static Item CorpseObject;
 
         private static readonly bool[,] _InternalArea = new bool[44, 44];
+
+        public static void Select(GameObject obj)
+        {
+            float depth = obj.CalculateDepthZ();
+            if (Object is not GameObject previous || depth >= previous.CalculateDepthZ())
+                Object = obj;
+
+            // Track the tile under interactive objects independently of the normal hit test.
+            if (obj is Land
+                or Static { ItemData.IsSurface: true, ItemData.IsImpassable: false }
+                or Multi { ItemData.IsSurface: true, ItemData.IsImpassable: false }
+                or Item { IsLocked: true, ItemData.IsSurface: true, ItemData.IsImpassable: false })
+            {
+                if (Ground == null || depth >= Ground.CalculateDepthZ())
+                    Ground = obj;
+            }
+        }
 
         static SelectedObject()
         {

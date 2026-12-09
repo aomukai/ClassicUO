@@ -16,6 +16,7 @@ using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
+using SDL3;
 
 namespace ClassicUO.Configuration
 {
@@ -57,6 +58,9 @@ namespace ClassicUO.Configuration
         [JsonIgnore] public string Username { get; set; }
         [JsonIgnore] public string ServerName { get; set; }
         [JsonIgnore] public string CharacterName { get; set; }
+
+        public Dictionary<string, string> StoryJournalBookmarks { get; set; } = new();
+        public HashSet<string> StoryJournalReadEntries { get; set; } = new();
 
         // sounds
         public bool EnableSound { get; set; } = true;
@@ -105,8 +109,6 @@ namespace ClassicUO.Configuration
         // visual
         public bool EnabledCriminalActionQuery { get; set; } = true;
         public bool EnabledBeneficialCriminalActionQuery { get; set; } = false;
-        public bool EnableStatReport { get; set; } = true;
-        public bool EnableSkillReport { get; set; } = true;
         public bool UseOldStatusGump { get; set; }
         public bool StatusGumpBarMutuallyExclusive { get; set; } = true;
         public int BackpackStyle { get; set; }
@@ -124,12 +126,26 @@ namespace ClassicUO.Configuration
         public int FieldsType { get; set; } // 0 = normal, 1 = static, 2 = tile
         public bool NoColorObjectsOutOfRange { get; set; }
         public bool UseCircleOfTransparency { get; set; }
+        public bool SanctuaryTransparency { get; set; } = true;
+
+        [JsonIgnore]
+        public bool TransparencyEnabled
+        {
+            get => ClassCombatClient.Enabled ? SanctuaryTransparency : UseCircleOfTransparency;
+            set
+            {
+                if (ClassCombatClient.Enabled)
+                    SanctuaryTransparency = value;
+                else
+                    UseCircleOfTransparency = value;
+            }
+        }
+
         public int CircleOfTransparencyRadius { get; set; } = Constants.MAX_CIRCLE_OF_TRANSPARENCY_RADIUS / 2;
         public int CircleOfTransparencyType { get; set; } // 0 = normal, 1 = like original client
         public int VendorGumpHeight { get; set; } = 60;   //original vendor gump size
         public float DefaultScale { get; set; } = 1.0f;
         public bool EnableMousewheelScaleZoom { get; set; }
-        public bool SaveScaleAfterClose { get; set; }
         public bool RestoreScaleAfterUnpressCtrl { get; set; }
         public bool BandageSelfOld { get; set; } = true;
         public bool EnableDeathScreen { get; set; } = true;
@@ -147,21 +163,19 @@ namespace ClassicUO.Configuration
         public bool EnablePathfind { get; set; }
         public bool UseShiftToPathfind { get; set; }
         public bool AlwaysRun { get; set; }
+        public bool DiabloRun { get; set; } = true;
         public bool AlwaysRunUnlessHidden { get; set; }
         public bool FastRotation { get; set; }
-        public bool SmoothMovements { get; set; } = true;
         public bool HoldDownKeyTab { get; set; } = true;
         public bool HoldShiftForContext { get; set; } = false;
         public bool HoldShiftToSplitStack { get; set; } = false;
 
         // general
         [JsonConverter(typeof(Point2Converter))] public Point WindowClientBounds { get; set; } = new Point(600, 480);
-        [JsonConverter(typeof(Point2Converter))] public Point ContainerDefaultPosition { get; set; } = new Point(24, 24);
-        [JsonConverter(typeof(Point2Converter))] public Point GameWindowPosition { get; set; } = new Point(10, 10);
-        public bool GameWindowLock { get; set; }
-        public bool GameWindowFullSize { get; set; }
+        [JsonConverter(typeof(Point2Converter))] public Point CombatDockOffset { get; set; }
+        public string SanctuaryMenuKeys { get; set; } = SanctuaryMenu.DefaultKeys;
+        public SDL.SDL_Keycode SanctuaryForceMoveKey { get; set; } = SanctuaryMenu.DefaultForceMoveKey;
         public bool WindowBorderless { get; set; } = false;
-        [JsonConverter(typeof(Point2Converter))] public Point GameWindowSize { get; set; } = new Point(600, 480);
         [JsonConverter(typeof(Point2Converter))] public Point TopbarGumpPosition { get; set; } = new Point(0, 0);
         public bool TopbarGumpIsMinimized { get; set; }
         public bool TopbarGumpIsDisabled { get; set; }
@@ -172,8 +186,9 @@ namespace ClassicUO.Configuration
         public bool UseColoredLights { get; set; } = true;
         public bool UseDarkNights { get; set; }
         public int CloseHealthBarType { get; set; } // 0 = none, 1 == not exists, 2 == is dead
-        public bool ActivateChatAfterEnter { get; set; }
-        public bool ActivateChatAdditionalButtons { get; set; } = true;
+        // Gameplay keys remain available until Enter opens chat, including old profiles.
+        public bool ActivateChatAfterEnter { get => true; set { } }
+        public bool ActivateChatAdditionalButtons { get => false; set { } }
         public bool ActivateChatShiftEnterSupport { get; set; } = true;
         public bool UseObjectsFading { get; set; } = true;
         public bool HoldDownKeyAltToCloseAnchored { get; set; } = true;
@@ -192,7 +207,6 @@ namespace ClassicUO.Configuration
         public int AutoOpenCorpseRange { get; set; } = 2;
         public int CorpseOpenOptions { get; set; } = 3;
         public bool SkipEmptyCorpse { get; set; }
-        public bool DisableDefaultHotkeys { get; set; }
         public bool DisableArrowBtn { get; set; }
         public bool DisableTabBtn { get; set; }
         public bool DisableCtrlQWBtn { get; set; }
@@ -212,7 +226,6 @@ namespace ClassicUO.Configuration
         public bool DragSelectAsAnchor { get; set; } = false;
         public NameOverheadTypeAllowed NameOverheadTypeAllowed { get; set; } = NameOverheadTypeAllowed.All;
         public bool NameOverheadToggled { get; set; } = false;
-        public bool NameOverheadShowGump { get; set; } = true;
         public bool NameOverheadShowHpBar { get; set; } = true;
         public bool ShowTargetRangeIndicator { get; set; }
         public bool PartyInviteGump { get; set; }
@@ -228,7 +241,6 @@ namespace ClassicUO.Configuration
         public bool CounterBarDisplayAbbreviatedAmount { get; set; }
         public int CounterBarAbbreviatedAmount { get; set; } = 1000;
         public int CounterBarHighlightAmount { get; set; } = 5;
-        public int CounterBarCellSize { get; set; } = 40;
 
         public bool ShowSkillsChangedMessage { get; set; } = true;
         public int ShowSkillsChangedDeltaValue { get; set; } = 1;
@@ -244,8 +256,6 @@ namespace ClassicUO.Configuration
 
         public bool PartyAura { get; set; }
 
-        public bool UseXBR { get; set; } = true;
-
         public bool HideChatGradient { get; set; } = false;
 
         public bool StandardSkillsGump { get; set; } = true;
@@ -256,6 +266,7 @@ namespace ClassicUO.Configuration
         public uint GrabBagSerial { get; set; }
 
         public int GridLootType { get; set; } // 0 = none, 1 = only grid, 2 = both
+        [JsonConverter(typeof(NullablePoint2Converter))] public Point? NearbyLootPosition { get; set; }
 
         public bool ReduceFPSWhenInactive { get; set; } = true;
 
@@ -266,9 +277,13 @@ namespace ClassicUO.Configuration
 
         public bool JournalDarkMode { get; set; }
 
-        public byte ContainersScale { get; set; } = 100;
+        internal const byte DefaultContainerScale = 200;
 
-        public bool ScaleItemsInsideContainers { get; set; }
+        public byte ContainersScale { get; set; } = DefaultContainerScale;
+
+        public bool ScaleItemsInsideContainers { get; set; } = true;
+
+        public bool ContainerScaleDefaultsUpdated { get; set; }
 
         public bool DoubleClickToLootInsideContainers { get; set; }
 
@@ -279,7 +294,6 @@ namespace ClassicUO.Configuration
         public bool HighlightContainerWhenSelected { get; set; }
 
         public bool UseNewTargetSystem { get; set; } = true;
-        public bool UseKrEquipUnequipPacket { get; set; }
         public bool ShowHouseContent { get; set; }
         public bool SaveHealthbars { get; set; }
         public bool TextFading { get; set; } = true;
@@ -295,6 +309,7 @@ namespace ClassicUO.Configuration
 
         public int WorldMapWidth { get; set; } = 400;
         public int WorldMapHeight { get; set; } = 400;
+        [JsonConverter(typeof(NullablePoint2Converter))] public Point? WorldMapPosition { get; set; }
         public int WorldMapFont { get; set; } = 3;
         public bool WorldMapFlipMap { get; set; } = true;
         public bool WorldMapTopMost { get; set; }
@@ -310,13 +325,13 @@ namespace ClassicUO.Configuration
         public bool WorldMapShowGroupName { get; set; } = true;
         public bool WorldMapShowGroupBar { get; set; } = true;
         public bool WorldMapShowMarkers { get; set; } = true;
+        public bool WorldMapShowMarkerIcons { get; set; } = true;
         public bool WorldMapShowMarkersNames { get; set; } = true;
         public bool WorldMapShowMultis { get; set; } = true;
         public string WorldMapHiddenMarkerFiles { get; set; } = string.Empty;
         public string WorldMapHiddenZoneFiles { get; set; } = string.Empty;
         public bool WorldMapShowGridIfZoomed { get; set; } = true;
         public bool WorldMapAllowPositionalTarget { get; set; } = false;
-        public bool ShowDPSWithDamageNumbers { get; set; } = true;
 
         public static uint GumpsVersion { get; private set; }
 
@@ -552,7 +567,11 @@ namespace ClassicUO.Configuration
                                     break;
 
                                 case GumpType.HealthBar:
-                                    if (CustomBarsToggled)
+                                    if (serial == world.Player.Serial || SanctuaryAvatarHealthGump.IsSavedCompanion(xml))
+                                    {
+                                        gump = new SanctuaryAvatarHealthGump(world);
+                                    }
+                                    else if (CustomBarsToggled)
                                     {
                                         gump = new HealthBarGumpCustom(world);
                                     }
@@ -609,8 +628,7 @@ namespace ClassicUO.Configuration
                                     break;
 
                                 case GumpType.StatusGump:
-                                    gump = StatusGumpBase.AddStatusGump(world, 0, 0);
-
+                                    // The character sheet is restored through the paperdoll entry.
                                     break;
 
                                 //case GumpType.TipNotice:
@@ -718,7 +736,11 @@ namespace ClassicUO.Configuration
                                         break;
 
                                     case GumpType.HealthBar:
-                                        if (CustomBarsToggled)
+                                        if (serial == world.Player.Serial || SanctuaryAvatarHealthGump.IsSavedCompanion(xml))
+                                        {
+                                            gump = new SanctuaryAvatarHealthGump(world);
+                                        }
+                                        else if (CustomBarsToggled)
                                         {
                                             gump = new HealthBarGumpCustom(world);
                                         }

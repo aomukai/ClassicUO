@@ -223,7 +223,7 @@ namespace ClassicUO.Game.Map
 
         private void CountLand(GameObjects.Land land)
         {
-            if (!land.AllowedToDraw || land.IsDestroyed)
+            if (!land.AllowedToDraw || land.IsDestroyed || land.HasDaggerVillageGround)
                 return;
 
             if (_animatedWaterEffect && land.TileData.IsWet)
@@ -294,7 +294,7 @@ namespace ClassicUO.Game.Map
 
         private void TryAddLand(GameObjects.Land land)
         {
-            if (!land.AllowedToDraw || land.IsDestroyed)
+            if (!land.AllowedToDraw || land.IsDestroyed || land.HasDaggerVillageGround)
                 return;
 
             if (_animatedWaterEffect && land.TileData.IsWet)
@@ -379,7 +379,7 @@ namespace ClassicUO.Game.Map
         /// </summary>
         private static bool IsStaticExcludedFromMesh(ushort graphic, ref StaticTiles itemData)
         {
-            if (itemData.IsInternal)
+            if (itemData.IsInternal || Sanctuary.WorldDecorationGraphics.IsDaggerRoof(graphic))
                 return true;
 
             if (itemData.IsAnimated)

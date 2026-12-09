@@ -55,6 +55,8 @@ namespace ClassicUO.Game.Scenes
         private readonly LightData[] _lights = new LightData[
             LightsLoader.MAX_LIGHTS_DATA_INDEX_COUNT
         ];
+        private readonly Dictionary<ushort, Texture2D> _softLightTextures = new();
+        private Texture2D _lunaVignette;
         private Item _multi;
         private Rectangle _rectangleObj = Rectangle.Empty,
             _rectanglePlayer;
@@ -95,15 +97,11 @@ namespace ClassicUO.Game.Scenes
         public override void Load()
         {
             base.Load();
+            ClassCombatClient.Reset();
 
             Client.Game.Window.AllowUserResizing = true;
 
             Camera.Zoom = ProfileManager.CurrentProfile.DefaultScale;
-            Camera.Bounds.X = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.X);
-            Camera.Bounds.Y = Math.Max(0, ProfileManager.CurrentProfile.GameWindowPosition.Y);
-            Camera.Bounds.Width = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.X);
-            Camera.Bounds.Height = Math.Max(0, ProfileManager.CurrentProfile.GameWindowSize.Y);
-
             Client.Game.UO.GameCursor.ItemHold.Clear();
 
             _world.Macros.Clear();
@@ -117,11 +115,8 @@ namespace ClassicUO.Game.Scenes
 
             WorldViewportGump viewport = new WorldViewportGump(_world, this);
             UIManager.Add(viewport, false);
-
             if (!ProfileManager.CurrentProfile.TopbarGumpIsDisabled)
-            {
                 TopBarGump.Create(_world);
-            }
 
             NetClient.Socket.Disconnected += SocketOnDisconnected;
             _world.MessageManager.MessageReceived += ChatOnMessageReceived;
@@ -134,19 +129,19 @@ namespace ClassicUO.Game.Scenes
             {
                 Client.Game.SetWindowBorderless(true);
             }
-            else if (Settings.GlobalSettings.IsWindowMaximized)
+            else if (!Client.Game.IsWindowMaximized())
             {
-                Client.Game.MaximizeWindow();
-            }
-            else if (Settings.GlobalSettings.WindowSize.HasValue)
-            {
-                int w = Settings.GlobalSettings.WindowSize.Value.X;
-                int h = Settings.GlobalSettings.WindowSize.Value.Y;
+                if (Settings.GlobalSettings.IsWindowMaximized)
+                {
+                    Client.Game.MaximizeWindow();
+                }
+                else if (Settings.GlobalSettings.WindowSize is { } windowSize)
+                {
+                    int w = Math.Max(Client.Game.ScaleWithDpi(640), windowSize.X);
+                    int h = Math.Max(Client.Game.ScaleWithDpi(480), windowSize.Y);
 
-                w = Math.Max(Client.Game.ScaleWithDpi(640), w);
-                h = Math.Max(Client.Game.ScaleWithDpi(480), h);
-
-                Client.Game.SetWindowSize(w, h);
+                    Client.Game.SetWindowSize(w, h);
+                }
             }
 
             Plugin.OnConnected();
@@ -278,14 +273,8 @@ namespace ClassicUO.Game.Scenes
                 return;
             }
 
-            ProfileManager.CurrentProfile.GameWindowPosition = new Point(
-                Camera.Bounds.X,
-                Camera.Bounds.Y
-            );
-            ProfileManager.CurrentProfile.GameWindowSize = new Point(
-                Camera.Bounds.Width,
-                Camera.Bounds.Height
-            );
+            _renderLists.ReleaseChamberPainting();
+            UI.Controls.SanctuaryPortrait.ReleaseHaircuts();
             ProfileManager.CurrentProfile.DefaultScale = Camera.Zoom;
 
             Client.Game.Audio?.StopMusic();
@@ -312,6 +301,12 @@ namespace ClassicUO.Game.Scenes
             _world.InfoBars.Save();
             ProfileManager.UnLoadProfile();
 
+            foreach (var texture in _softLightTextures.Values)
+                texture.Dispose();
+            _softLightTextures.Clear();
+            _lunaVignette?.Dispose();
+            _lunaVignette = null;
+
             StaticFilters.CleanCaveTextures();
             StaticFilters.CleanTreeTextures();
 
@@ -336,6 +331,7 @@ namespace ClassicUO.Game.Scenes
             Settings.GlobalSettings.IsWindowMaximized = Client.Game.IsWindowMaximized();
             Client.Game.SetWindowBorderless(false);
 
+            ClassCombatClient.Reset();
             base.Unload();
         }
 
@@ -368,6 +364,15 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        internal static void QuitToDesktop()
+        {
+            // The launcher uses this exit status to apply the active session's quit behavior.
+            if (CUOEnviroment.LauncherLogin)
+                Environment.ExitCode = 76;
+
+            Client.Game.Exit();
+        }
+
         public void RequestQuitGame()
         {
             UIManager.Add(
@@ -397,6 +402,53 @@ namespace ClassicUO.Game.Scenes
                     }
                 )
             );
+        }
+
+        internal void AddMealLight(int x, int y, int tiles)
+        {
+            if (tiles is >= 1 and <= 3)
+                AddSoftLight(x, y, tiles * 44, 0, 1f);
+        }
+
+        internal void AddSoftLight(int x, int y, int radius, ushort hue, float intensity)
+        {
+            if ((!UseLights && !UseAltLights) || _lightCount >= _lights.Length)
+                return;
+            ref var light = ref _lights[_lightCount++];
+            light.ID = 1;
+            light.Color = ProfileManager.CurrentProfile.UseColoredLights ? hue : (ushort)0;
+            light.DrawX = x;
+            light.DrawY = y;
+            light.Radius = radius;
+            light.Intensity = intensity;
+            light.SmoothFalloff = hue != 0;
+        }
+
+        private Texture2D GetSoftLightTexture(ushort hue)
+        {
+            if (_softLightTextures.TryGetValue(hue, out var cached))
+                return cached;
+
+            const int size = 64;
+            const float center = (size - 1) * 0.5f;
+            Color tint = hue == 0 ? Color.White : new Color
+            {
+                PackedValue = Client.Game.UO.FileManager.Hues.GetColor(0x7FFF, hue) | 0xFF000000
+            };
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - center) / center, dy = (y - center) / center;
+                float falloff = Math.Max(0f, 1f - dx * dx - dy * dy);
+                falloff *= falloff;
+                pixels[y * size + x] = new Color((int)(tint.R * falloff), (int)(tint.G * falloff), (int)(tint.B * falloff));
+            }
+
+            var texture = new Texture2D(Client.Game.GraphicsDevice, size, size);
+            texture.SetData(pixels);
+            _softLightTextures.Add(hue, texture);
+            return texture;
         }
 
         public void AddLight(GameObject obj, GameObject lightObject, int x, int y)
@@ -511,6 +563,7 @@ namespace ClassicUO.Game.Scenes
                     }
                 }
 
+                light.Radius = 0;
                 light.Color = 0;
                 light.IsHue = false;
 
@@ -564,7 +617,7 @@ namespace ClassicUO.Game.Scenes
                 _alphaTimer = Time.Ticks + Constants.ALPHA_TIME;
             }
 
-            if (ProfileManager.CurrentProfile.UseCircleOfTransparency)
+            if (ProfileManager.CurrentProfile.TransparencyEnabled)
             {
                 float r = ProfileManager.CurrentProfile.CircleOfTransparencyRadius;
                 _cotRadiusSq = r * r;
@@ -752,10 +805,12 @@ namespace ClassicUO.Game.Scenes
             _world.Update();
             _animatedStaticsManager.Process();
             _world.BoatMovingManager.Update();
+            ClassCombatClient.Update(_world);
             _world.Player.Pathfinder.ProcessAutoWalk();
             _world.DelayedObjectClickManager.Update();
 
-            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn)
+            if (!MoveCharacterByMouseInput() && !currentProfile.DisableArrowBtn
+                && !(ClassCombatClient.Enabled && Keyboard.Shift))
             {
                 Direction dir = DirectionHelper.DirectionFromKeyboardArrows(
                     _flags[0],
@@ -772,6 +827,7 @@ namespace ClassicUO.Game.Scenes
 
             if (
                 _followingMode && SerialHelper.IsMobile(_followingTarget) && !_world.Player.Pathfinder.AutoWalking
+                && !(ClassCombatClient.Enabled && Keyboard.Shift)
             )
             {
                 Mobile follow = _world.Mobiles.Get(_followingTarget);
@@ -953,9 +1009,12 @@ namespace ClassicUO.Game.Scenes
         private void DrawWorld(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
             batcher.GraphicsDevice.SetRenderTarget(renderTargets.WorldRenderTarget);
+            SelectedObject.Ground = null;
             SelectedObject.Object = null;
+            ClassCombatClient.BeginSelection();
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
             FillGameObjectList();
+            ClassCombatClient.FinishSelection();
 
             // Restore previous highlight's original hue before applying new one
             if (_prevMeshHighlight != null
@@ -1001,7 +1060,7 @@ namespace ClassicUO.Game.Scenes
             batcher.Begin(null, matrix);
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
-            if (ProfileManager.CurrentProfile.UseCircleOfTransparency
+            if (ProfileManager.CurrentProfile.TransparencyEnabled
                 && ProfileManager.CurrentProfile.CircleOfTransparencyType != 1) // gradient mode uses CPU alpha, not shader
             {
                 batcher.SetCircleOfTransparencyRadius(
@@ -1051,8 +1110,41 @@ namespace ClassicUO.Game.Scenes
 
             int flushes = batcher.FlushesDone;
             int switches = batcher.TextureSwitches;
+            if (_world.LunaDarkness && _world.MapIndex == 3 && !_world.Player.IsDead)
+                DrawLunaVignette(batcher, renderTargets.WorldRenderTarget.Bounds);
+
             batcher.GraphicsDevice.SetRenderTarget(null);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
+        }
+
+        private void DrawLunaVignette(UltimaBatcher2D batcher, Rectangle bounds)
+        {
+            if (_lunaVignette == null)
+            {
+                const int size = 64;
+                var pixels = new Color[size * size];
+                for (int y = 0; y < size; y++)
+                {
+                    float dy = 2f * y / (size - 1) - 1f;
+                    for (int x = 0; x < size; x++)
+                    {
+                        float dx = 2f * x / (size - 1) - 1f;
+                        float edge = Math.Clamp((dx * dx + dy * dy - 0.18f) / 1.1f, 0f, 1f);
+                        int alpha = (int)Microsoft.Xna.Framework.MathHelper.SmoothStep(14, 116, edge);
+                        pixels[y * size + x] = Color.FromNonPremultiplied(11, 13, 31, alpha);
+                    }
+                }
+
+                _lunaVignette = new Texture2D(batcher.GraphicsDevice, size, size);
+                _lunaVignette.SetData(pixels);
+            }
+
+            batcher.Begin();
+            batcher.SetBlendState(null);
+            batcher.SetSampler(SamplerState.LinearClamp);
+            batcher.Draw(_lunaVignette, bounds, Vector3.UnitZ, 0f);
+            batcher.SetSampler(null);
+            batcher.End();
         }
 
         private bool PrepareLightsRendering(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
@@ -1101,6 +1193,15 @@ namespace ClassicUO.Game.Scenes
             for (int i = 0; i < _lightCount; i++)
             {
                 ref LightData l = ref _lights[i];
+                if (l.Radius > 0 && l.SmoothFalloff)
+                {
+                    var texture = GetSoftLightTexture(l.Color);
+                    batcher.Draw(texture,
+                        new Rectangle(l.DrawX - l.Radius, l.DrawY - l.Radius, l.Radius * 2, l.Radius * 2),
+                        texture.Bounds, new Vector3(0f, 0f, l.Intensity), 0f, Vector2.Zero, SpriteEffects.None, 0f);
+                    continue;
+                }
+
                 ref readonly var lightInfo = ref Client.Game.UO.Lights.GetLight(l.ID);
 
                 if (lightInfo.Texture == null)
@@ -1115,6 +1216,14 @@ namespace ClassicUO.Game.Scenes
                             ? ShaderHueTranslator.SHADER_HUED
                             : ShaderHueTranslator.SHADER_LIGHTS
                         : ShaderHueTranslator.SHADER_NONE;
+
+                if (l.Radius > 0)
+                {
+                    batcher.Draw(lightInfo.Texture,
+                        new Rectangle(l.DrawX - l.Radius, l.DrawY - l.Radius, l.Radius * 2, l.Radius * 2),
+                        lightInfo.UV, hue, 0f, Vector2.Zero, SpriteEffects.None, 0f);
+                    continue;
+                }
 
                 batcher.Draw(
                     lightInfo.Texture,
@@ -1162,6 +1271,7 @@ namespace ClassicUO.Game.Scenes
 
             _world.WorldTextManager.ProcessWorldText(true);
             _world.WorldTextManager.Draw(batcher, Camera.Bounds.X, Camera.Bounds.Y, 0);
+            DrawPassageMarkers(batcher);
         }
 
         public void DrawSelection(UltimaBatcher2D batcher, float layerDepth)
@@ -1270,6 +1380,9 @@ namespace ClassicUO.Game.Scenes
 
         private struct LightData
         {
+            public int Radius;
+            public float Intensity;
+            public bool SmoothFalloff;
             public byte ID;
             public ushort Color;
             public bool IsHue;

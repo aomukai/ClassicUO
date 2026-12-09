@@ -50,10 +50,60 @@ namespace ClassicUO.Game.GameObjects
             0
         };
 
+        private ushort _druidFormBody;
+        private ushort DruidFormBody => IsDead ? (ushort)0 : _druidFormBody;
+        private float DruidFormScale => DruidFormBody == 0 || Sanctuary.DruidFormVisualProtocol.IsCustomBody(DruidFormBody) ? 1f : 1.2f;
+        internal Sanctuary.SkeletonAppearance SkeletonCosmetics { get; set; }
+        private bool UsesValkyrieBody => SkeletonCosmetics == Sanctuary.SkeletonAppearance.Valkyrie
+            && GetGraphicForAnimation() == Sanctuary.SummonBodyAppearance.ValkyrieBody;
+
+        internal void SetDruidFormAppearance(byte form)
+        {
+            var animations = Client.Game.UO.FileManager.Animations;
+            ushort body = form switch
+            {
+                Sanctuary.DruidFormVisualProtocol.Human => 0,
+                Sanctuary.DruidFormVisualProtocol.Wolf => animations.HasDruidFormBody(Sanctuary.DruidFormVisualProtocol.WerewolfBody)
+                    ? Sanctuary.DruidFormVisualProtocol.WerewolfBody : (ushort)0xE1,
+                Sanctuary.DruidFormVisualProtocol.Bear => animations.HasDruidFormBody(Sanctuary.DruidFormVisualProtocol.WerebearBody)
+                    ? Sanctuary.DruidFormVisualProtocol.WerebearBody : (ushort)0xD4,
+                _ => _druidFormBody
+            };
+            if (_druidFormBody != body)
+            {
+                _druidFormBody = body;
+                SetAnimation(0xFF);
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override ushort GetGraphicForAnimation()
         {
+            if (DruidFormBody != 0)
+            {
+                return DruidFormBody;
+            }
+
             ushort g = Graphic;
+            if (SkeletonCosmetics == Sanctuary.SkeletonAppearance.PlainSkeleton && g is 56 or 57 or 147 or 148)
+            {
+                return 50;
+            }
+
+            ushort summonBody = Sanctuary.SummonBodyAppearance.For(g, SkeletonCosmetics);
+            if (summonBody != 0 && Client.Game.UO.FileManager.Animations.HasSummonBody(summonBody))
+            {
+                return summonBody;
+            }
+
+            if (g == 50 && SkeletonCosmetics is Sanctuary.SkeletonAppearance.SwordAndShield or Sanctuary.SkeletonAppearance.ArmouredWarrior)
+            {
+                return 57;
+            }
+            if (g == 56 && SkeletonCosmetics is >= Sanctuary.SkeletonAppearance.MageHat and <= Sanctuary.SkeletonAppearance.MageRobe)
+            {
+                return 50;
+            }
 
             switch (g)
             {
@@ -530,6 +580,42 @@ namespace ClassicUO.Game.GameObjects
             if (graphic == 0)
             {
                 graphic = mobile.GetGraphicForAnimation();
+            }
+
+            bool customSummon = graphic == Sanctuary.SummonBodyAppearance.ValkyrieBody
+                || Sanctuary.SummonBodyAppearance.IsGrizzly(graphic);
+            if (mobile.DruidFormBody != 0 && graphic == mobile.DruidFormBody || customSummon)
+            {
+                if (Sanctuary.DruidFormVisualProtocol.IsCustomBody(graphic) || customSummon)
+                {
+                    if (mobile.AnimationFromServer && mobile._animationGroup != 0xFF)
+                    {
+                        return (byte)(mobile._animationGroup switch
+                        {
+                            20 or 21 => HighAnimationGroup.GetHit1,
+                            16 or 17 => HighAnimationGroup.Cast,
+                            _ => HighAnimationGroup.Attack1
+                        });
+                    }
+
+                    return (byte)(mobile.Steps.Count == 0 ? HighAnimationGroup.Stand : HighAnimationGroup.Walk);
+                }
+
+                if (mobile.AnimationFromServer && mobile._animationGroup != 0xFF)
+                {
+                    // The server still sends player actions. These animals have
+                    // native attacks and fidgets in place of human casting poses.
+                    return (byte)(mobile._animationGroup switch
+                    {
+                        9 => LowAnimationGroup.Fidget1,
+                        10 or 20 or 21 => LowAnimationGroup.Fidget2,
+                        16 or 17 => LowAnimationGroup.Fidget1,
+                        _ => LowAnimationGroup.Attack1
+                    });
+                }
+
+                return (byte)(mobile.Steps.Count == 0 ? LowAnimationGroup.Stand
+                    : mobile.Steps.Front().Run ? LowAnimationGroup.Run : LowAnimationGroup.Walk);
             }
 
             var animations = Client.Game.UO.Animations;

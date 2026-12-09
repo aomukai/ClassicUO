@@ -1344,16 +1344,19 @@ namespace ClassicUO.Network
                     return;
                 }
 
-                UIManager.GetGump<ShopGump>(serial)?.Dispose();
-
-                ShopGump gump = new ShopGump(world, serial, true, 150, 5);
-                UIManager.Add(gump);
+                ShopGump gump = UIManager.GetGump<ShopGump>(serial);
+                if (gump is not { IsTabbed: true, IsBuyGump: true })
+                {
+                    gump?.Dispose();
+                    gump = new ShopGump(world, serial, true, 150, 5);
+                    UIManager.Add(gump);
+                }
 
                 for (Layer layer = Layer.ShopBuyRestock; layer < Layer.ShopBuy + 1; layer++)
                 {
                     Item item = vendor.FindItemByLayer(layer);
 
-                    LinkedObject first = item.Items;
+                    LinkedObject first = item?.Items;
 
                     if (first == null)
                     {
@@ -1970,17 +1973,17 @@ namespace ClassicUO.Network
                 {
                     world.SkillsRequested = false;
 
-                    // TODO: make a base class for this gump
-                    if (ProfileManager.CurrentProfile.StandardSkillsGump)
+                    // Sanctuary requests its own read-only sheet. Keep receiving native skill values.
+                    if (!ClassCombatClient.Enabled)
                     {
-                        if (standard == null)
+                        if (ProfileManager.CurrentProfile.StandardSkillsGump)
                         {
-                            UIManager.Add(standard = new StandardSkillsGump(world) { X = 100, Y = 100 });
+                            if (standard == null)
+                            {
+                                UIManager.Add(standard = new StandardSkillsGump(world) { X = 100, Y = 10 });
+                            }
                         }
-                    }
-                    else
-                    {
-                        if (advanced == null)
+                        else if (advanced == null)
                         {
                             UIManager.Add(advanced = new SkillGumpAdvanced(world) { X = 100, Y = 100 });
                         }
@@ -2695,7 +2698,7 @@ namespace ClassicUO.Network
                 return;
             }
 
-            ShopGump gump = UIManager.GetGump<ShopGump>();
+            ShopGump gump = UIManager.GetGump<ShopGump>(vendor) ?? UIManager.GetGump<ShopGump>();
 
             if (gump != null && (gump.LocalSerial != vendor || !gump.IsBuyGump))
             {
@@ -3099,6 +3102,10 @@ namespace ClassicUO.Network
                 paperdoll.SetInScreen();
                 paperdoll.BringOnTop();
             }
+
+            // The delayed self-paperdoll request on login can arrive after the greeting.
+            if (mobile == world.Player && UIManager.GetGump<SanctuaryDialogueGump>() is { } dialogue)
+                dialogue.BringOnTop();
         }
 
         private static void CorpseEquipment(World world, ref StackDataReader p)
@@ -3362,8 +3369,13 @@ namespace ClassicUO.Network
             }
 
             ShopGump gump = UIManager.GetGump<ShopGump>(vendor);
-            gump?.Dispose();
-            gump = new ShopGump(world, vendor, false, 100, 0);
+            bool identify = AvatarDialogueClient.TakeIdentifyShop(world.Player, vendor);
+            if (identify || gump is not { IsTabbed: true, IsBuyGump: false })
+            {
+                gump?.Dispose();
+                gump = new ShopGump(world, vendor, false, 100, 0, identify: identify);
+                UIManager.Add(gump);
+            }
 
             for (int i = 0; i < countItems; i++)
             {
@@ -3395,8 +3407,6 @@ namespace ClassicUO.Network
 
                 gump.AddItem(serial, graphic, hue, amount, price, name, fromcliloc);
             }
-
-            UIManager.Add(gump);
         }
 
         private static void UpdateHitpoints(World world, ref StackDataReader p)
@@ -4126,6 +4136,127 @@ namespace ClassicUO.Network
         private static void ExtendedCommand(World world, ref StackDataReader p)
         {
             ushort cmd = p.ReadUInt16BE();
+
+            if (cmd == Sanctuary.PortraitProtocol.SubCommand)
+            {
+                AvatarDialogueClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.DruidFormVisualProtocol.SubCommand)
+            {
+                if (world.InGame && p.Remaining == 6 && p.ReadUInt8() == Sanctuary.DruidFormVisualProtocol.Version)
+                {
+                    uint serial = p.ReadUInt32BE();
+                    byte form = p.ReadUInt8();
+                    if (world.Mobiles.TryGetValue(serial, out var mobile))
+                    {
+                        mobile.SetDruidFormAppearance(form);
+                    }
+                }
+                return;
+            }
+            if (cmd == Sanctuary.MobileNameProtocol.SubCommand)
+            {
+                if (world.InGame && p.Remaining == 6 && p.ReadUInt8() == Sanctuary.MobileNameProtocol.Version)
+                {
+                    uint serial = p.ReadUInt32BE();
+                    byte flags = p.ReadUInt8();
+                    var style = (Sanctuary.MobileNameStyle)(flags & ~Sanctuary.MobileNameProtocol.ClickThroughSummon);
+                    if (style is Sanctuary.MobileNameStyle.Friendly or Sanctuary.MobileNameStyle.Neutral or Sanctuary.MobileNameStyle.Hostile
+                        && world.Mobiles.TryGetValue(serial, out var mobile))
+                    {
+                        mobile.NameStyle = style;
+                        mobile.ClickThroughSummon = (flags & Sanctuary.MobileNameProtocol.ClickThroughSummon) != 0;
+                    }
+                }
+                return;
+            }
+            if (cmd == Sanctuary.LunaDarknessProtocol.SubCommand)
+            {
+                if (p.Remaining == 2 && p.ReadUInt8() == Sanctuary.LunaDarknessProtocol.Version)
+                    world.LunaDarkness = p.ReadUInt8() == 1;
+                return;
+            }
+            if (cmd == Sanctuary.NamedVisualProtocol.SubCommand)
+            {
+                NamedVisualsClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.SkeletonAppearanceProtocol.SubCommand)
+            {
+                if (world.InGame && p.Remaining == 6 && p.ReadUInt8() == Sanctuary.SkeletonAppearanceProtocol.Version)
+                {
+                    uint serial = p.ReadUInt32BE();
+                    var appearance = (Sanctuary.SkeletonAppearance)p.ReadUInt8();
+                    if (appearance == Sanctuary.SkeletonAppearance.SmallCorpse
+                        && world.Items.TryGetValue(serial, out var corpse) && corpse.IsCorpse)
+                    {
+                        corpse.SmallCorpse = true;
+                    }
+                    else if (appearance != Sanctuary.SkeletonAppearance.SmallCorpse
+                        && appearance <= Sanctuary.SkeletonAppearance.GrizzlyMetal
+                        && world.Mobiles.TryGetValue(serial, out var mobile))
+                    {
+                        mobile.SkeletonCosmetics = appearance;
+                    }
+                }
+                return;
+            }
+            if (cmd == Sanctuary.ClassGumpProtocol.PreviewSubCommand)
+            {
+                SanctuaryTalentScreen.Receive(ref p);
+                return;
+            }
+            if (cmd == Sanctuary.TradeSkillSheetProtocol.SubCommand)
+            {
+                SanctuarySkillsGump.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.StatProtocol.ExperienceSubCommand)
+            {
+                ClassStatsClient.ReceiveExperience(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.StatProtocol.SubCommand)
+            {
+                ClassStatsClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.CompanionStatProtocol.SubCommand)
+            {
+                SanctuaryCharacterStats.ReceiveCompanion(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.CombatProtocol.AnimationSubCommand)
+            {
+                ClassCombatClient.ReceiveAnimation(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.TitleProtocol.SubCommand)
+            {
+                CharacterTitlesClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.SkillBindingProtocol.SubCommand)
+            {
+                ClassSkillBindingsClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.BeltProtocol.SubCommand)
+            {
+                ClassBeltClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.LootProtocol.SubCommand)
+            {
+                ClassLootClient.Receive(world, ref p);
+                return;
+            }
+            if (cmd == Sanctuary.CombatProtocol.SubCommand)
+            {
+                ClassCombatClient.Receive(world, ref p);
+                return;
+            }
 
             switch (cmd)
             {
@@ -5026,6 +5157,7 @@ namespace ClassicUO.Network
             string name = string.Empty;
             string data = string.Empty;
             int namecliloc = 0;
+            uint? nameColor = null;
 
             if (list.Count != 0)
             {
@@ -5038,6 +5170,8 @@ namespace ClassicUO.Network
 
                     if (first)
                     {
+                        if (SerialHelper.IsItem(serial))
+                            str = ObjectPropertiesListManager.ReadNameColor(str, out nameColor);
                         name = str;
 
                         if (entity != null && !SerialHelper.IsMobile(serial))
@@ -5076,7 +5210,7 @@ namespace ClassicUO.Network
                 }
             }
 
-            world.OPL.Add(serial, revision, name, data, namecliloc, clilocs);
+            world.OPL.Add(serial, revision, name, data, namecliloc, clilocs, nameColor);
 
             UIManager.GetGump<SpellbookGump>(serial)?.RequestUpdateContents();
 
@@ -6581,6 +6715,16 @@ namespace ClassicUO.Network
                 };
             }
 
+            if (SanctuaryTalentScreen.TryAttach(gump, lines))
+            {
+                if (mustBeAdded)
+                {
+                    UIManager.Add(gump);
+                }
+                gump.Update();
+                return gump;
+            }
+
             int group = 0;
             int page = 0;
 
@@ -6781,7 +6925,10 @@ namespace ClassicUO.Network
                     )
                 )
                 {
-                    gump.Add(new GumpPicTiled(gparams), page);
+                    var picture = new GumpPicTiled(gparams);
+                    // Sanctuary's RunebookGump sends the original cover at the size of the new spread.
+                    picture.Stretch = gumpID == 0x594FE266 && picture.Graphic == 2200;
+                    gump.Add(picture, page);
                 }
                 else if (
                     string.Equals(entry, "htmlgump", StringComparison.InvariantCultureIgnoreCase)
@@ -7112,6 +7259,11 @@ namespace ClassicUO.Network
                 }
             }
 
+            SanctuaryGuildTheme.Apply(gump);
+            SanctuaryResurrectionTheme.Apply(gump);
+            SanctuaryLetterTheme.Apply(gump);
+            SanctuaryWorkshopTheme.Apply(gump);
+            TalentClickAreas.Attach(gump);
             if (mustBeAdded)
             {
                 UIManager.Add(gump);

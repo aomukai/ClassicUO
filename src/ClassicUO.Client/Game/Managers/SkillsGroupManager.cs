@@ -11,6 +11,7 @@ using ClassicUO.IO;
 using ClassicUO.Assets;
 using ClassicUO.Resources;
 using ClassicUO.Utility.Logging;
+using Sanctuary;
 
 namespace ClassicUO.Game.Managers
 {
@@ -44,6 +45,11 @@ namespace ClassicUO.Game.Managers
 
         public void Add(byte item)
         {
+            if (!TradeSkills.Includes(item))
+            {
+                return;
+            }
+
             if (!Contains(item))
             {
                 _list[Count++] = item;
@@ -194,57 +200,9 @@ namespace ClassicUO.Game.Managers
 
         public void Load()
         {
-            Groups.Clear();
-
-            string path = Path.Combine(ProfileManager.ProfilePath, "skillsgroups.xml");
-
-            if (!File.Exists(path))
-            {
-                Log.Trace("No skillsgroups.xml file. Creating a default file.");
-
-                MakeDefault();
-
-                return;
-            }
-
-            XmlDocument doc = new XmlDocument();
-
-            try
-            {
-                doc.Load(path);
-            }
-            catch (Exception ex)
-            {
-                MakeDefault();
-
-                Log.Error(ex.ToString());
-
-                return;
-            }
-
-            XmlElement root = doc["skillsgroups"];
-
-            if (root != null)
-            {
-                foreach (XmlElement xml in root.GetElementsByTagName("group"))
-                {
-                    SkillsGroup g = new SkillsGroup();
-                    g.Name = xml.GetAttribute("name");
-
-                    XmlElement xmlIdsRoot = xml["skillids"];
-
-                    if (xmlIdsRoot != null)
-                    {
-                        foreach (XmlElement xmlIds in xmlIdsRoot.GetElementsByTagName("skill"))
-                        {
-                            g.Add(byte.Parse(xmlIds.GetAttribute("id")));
-                        }
-                    }
-
-                    g.Sort();
-                    Add(g);
-                }
-            }
+            // The professions menu has fixed sections. Rebuild legacy/custom layouts
+            // without changing any skill values on the server.
+            MakeDefault();
         }
 
 
@@ -277,16 +235,8 @@ namespace ClassicUO.Game.Managers
         {
             Groups.Clear();
 
-            if (!LoadMULFile(Client.Game.UO.FileManager.GetUOFilePath("skillgrp.mul")))
-            {
-                MakeDefaultMiscellaneous();
-                MakeDefaultCombat();
-                MakeDefaultTradeSkills();
-                MakeDefaultMagic();
-                MakeDefaultWilderness();
-                MakeDefaultThieving();
-                MakeDefaultBard();
-            }
+            AddTradeGroup("Gathering", TradeSkills.Gathering);
+            AddTradeGroup("Crafting", TradeSkills.Crafting);
 
             foreach (SkillsGroup g in Groups)
             {
@@ -294,6 +244,16 @@ namespace ClassicUO.Game.Managers
             }
 
             Save();
+        }
+
+        private void AddTradeGroup(string name, ReadOnlySpan<byte> skills)
+        {
+            SkillsGroup group = new SkillsGroup { Name = name, IsMaximized = true };
+            foreach (byte index in skills)
+            {
+                group.Add(index);
+            }
+            Add(group);
         }
 
         private void MakeDefaultMiscellaneous()

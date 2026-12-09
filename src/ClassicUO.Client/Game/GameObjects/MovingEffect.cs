@@ -3,6 +3,7 @@
 using System;
 using ClassicUO.Game.Managers;
 using Microsoft.Xna.Framework;
+using Sanctuary;
 
 namespace ClassicUO.Game.GameObjects
 {
@@ -141,7 +142,7 @@ namespace ClassicUO.Game.GameObjects
 
 
             IsPositionChanged = true;
-            AngleToTarget = (float) Math.Atan2(-offset.Y, -offset.X);
+            AngleToTarget = FlareGraphics.IsFlight(Graphic) ? 0f : (float)Math.Atan2(-offset.Y, -offset.X);
 
             if (newX != sX || newY != sY)
             {

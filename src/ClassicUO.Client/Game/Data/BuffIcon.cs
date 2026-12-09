@@ -14,6 +14,16 @@ namespace ClassicUO.Game.Data
             Text = text;
         }
 
+        internal BuffIcon(ushort graphic, uint milliseconds, string text, bool harmful, bool onTarget)
+        {
+            Graphic = graphic;
+            Timer = milliseconds == 0 ? 0xFFFF_FFFF : (long)Time.Ticks + milliseconds;
+            Text = text;
+            IsSanctuary = true;
+            Harmful = harmful;
+            OnTarget = onTarget;
+        }
+
         public bool Equals(BuffIcon other)
         {
             return other != null && Type == other.Type;
@@ -26,5 +36,6 @@ namespace ClassicUO.Game.Data
         public readonly long Timer;
 
         public readonly BuffIconType Type;
+        internal readonly bool IsSanctuary, Harmful, OnTarget;
     }
 }

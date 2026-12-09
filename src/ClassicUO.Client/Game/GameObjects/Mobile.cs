@@ -15,6 +15,7 @@ namespace ClassicUO.Game.GameObjects
 {
     internal partial class Mobile : Entity
     {
+        public byte NamedOpacity { get; set; } = Sanctuary.NamedVisualProtocol.Opaque;
         //private static readonly QueuedPool<Mobile> _pool = new QueuedPool<Mobile>(
         //    Constants.PREDICTABLE_CHUNKS,
         //    mobile =>
@@ -122,6 +123,11 @@ namespace ClassicUO.Game.GameObjects
 
         public Deque<Step> Steps { get; } = new Deque<Step>(Constants.MAX_STEP_COUNT);
         public bool IsParalyzed => (Flags & Flags.Frozen) != 0;
+        internal bool IsWardProtectedLazarus => World.MapIndex == 1 && Graphic == Sanctuary.CampaignBossAppearance.Lazarus
+            && X == Sanctuary.WorldDecorationGraphics.MausoleumX + Sanctuary.WorldDecorationGraphics.PrelateX
+            && Y == Sanctuary.WorldDecorationGraphics.MausoleumY + Sanctuary.WorldDecorationGraphics.PrelateY
+            && (IsYellowHits || NotorietyFlag == NotorietyFlag.Invulnerable);
+
         public bool IsYellowHits => (Flags & Flags.YellowBar) != 0;
         public bool IsPoisoned =>
             Client.Game.UO.Version >= ClientVersion.CV_7000
@@ -202,6 +208,10 @@ namespace ClassicUO.Game.GameObjects
         public bool IsRunning;
         public long LastStepSoundTime;
         public NotorietyFlag NotorietyFlag;
+        public Sanctuary.MobileNameStyle NameStyle { get; set; }
+        internal bool ClickThroughSummon { get; set; }
+        public NotorietyFlag NameNotoriety => NameStyle == Sanctuary.MobileNameStyle.Native
+            ? NotorietyFlag : (NotorietyFlag)NameStyle;
         public RaceType Race;
         public CharacterSpeedType SpeedMode = CharacterSpeedType.Normal;
         public ushort Stamina;
@@ -245,6 +255,78 @@ namespace ClassicUO.Game.GameObjects
             _lastAnimationIdleDelay = Time.Ticks + (TIME + RandomHelper.GetValue(0, TIME));
         }
 
+        private int _bossHeading = -1; // Sixteen half-headings, zero facing down-screen.
+        private uint _bossTurnTime;
+        private ushort _bossPreviousX, _bossPreviousY;
+        private bool _bossRightStep;
+        private uint _bossContactTime;
+        private bool _bossHasContact;
+
+        private void UpdateBossHeading(byte direction)
+        {
+            int target = (((direction & 7) + 5) & 7) * 2;
+            if (_bossHeading < 0 || Math.Abs(X - _bossPreviousX) > 1 || Math.Abs(Y - _bossPreviousY) > 1
+                || AnimationFromServer)
+            {
+                // First sight, a teleport or a directed combat action starts at its actual facing.
+                _bossHeading = target;
+                _bossHasContact = false;
+                _bossTurnTime = Time.Ticks;
+            }
+            _bossPreviousX = X;
+            _bossPreviousY = Y;
+            if (_bossHeading == target)
+            {
+                _bossTurnTime = Time.Ticks;
+                return;
+            }
+            const int turnInterval = 38;
+            int delta = (target - _bossHeading + 16) % 16;
+            if (delta > 8) delta -= 16;
+            int steps = (int)Math.Min((Time.Ticks - _bossTurnTime) / turnInterval, (uint)Math.Abs(delta));
+            _bossHeading = (_bossHeading + Math.Sign(delta) * steps + 16) % 16;
+            _bossTurnTime += (uint)(steps * turnInterval);
+        }
+
+        // Drawing and pixel picking must use the same facing and the same frame.
+        private void ApplyBossMotion(ref byte group, ref byte direction, ref byte frame, ref bool mirror)
+        {
+            if (!Sanctuary.CampaignBossAppearance.IsBoss(Graphic) || _bossHeading < 0 || AnimationFromServer
+                || (Serial & 0x80000000) != 0 || IsDead || group is not (0 or 1 or 19))
+                return;
+
+            bool travelling = Steps.Count > 0 && (Steps.Front().X != X || Steps.Front().Y != Y);
+            int target = ((((byte)Direction & 7) + 5) & 7) * 2;
+            bool holdContact = _bossHasContact && _bossHeading == target && Time.Ticks - _bossContactTime < 250;
+            int heading = _bossHeading;
+            if (travelling || holdContact)
+            {
+                group = 0;
+                // A tile projects to 44 pixels of combined horizontal and vertical travel.
+                // Each tile carries one foot to the next contact, even across packet gaps.
+                const int halfStride = Sanctuary.CampaignBossAppearance.WalkFramesPerStep;
+                int pixels = Math.Abs((int)Offset.X) + Math.Abs((int)Offset.Y);
+                int progress = Math.Min(halfStride - 1, pixels * halfStride / 44);
+                frame = (byte)((_bossRightStep ? halfStride : 0) + progress);
+                heading = (heading + 1) & 14;
+            }
+            else if ((heading & 1) != 0)
+            {
+                group = Sanctuary.CampaignBossAppearance.TurnGroup;
+                frame = 0;
+            }
+            else
+            {
+                group = 1;
+                frame = Graphic == Sanctuary.CampaignBossAppearance.Diablo
+                    ? (byte)(Time.Ticks % Sanctuary.CampaignBossAppearance.BreathPeriodMs
+                             * Sanctuary.CampaignBossAppearance.BreathFrames / Sanctuary.CampaignBossAppearance.BreathPeriodMs)
+                    : (byte)0;
+            }
+            mirror = heading > 8;
+            direction = (byte)((mirror ? 16 - heading : heading) / 2);
+        }
+
         public override void Update()
         {
             if (IsDestroyed)
@@ -254,7 +336,7 @@ namespace ClassicUO.Game.GameObjects
 
             base.Update();
 
-            if (_lastAnimationIdleDelay < Time.Ticks)
+            if (_lastAnimationIdleDelay < Time.Ticks && !Sanctuary.CampaignBossAppearance.IsBoss(Graphic))
             {
                 SetIdleAnimation();
             }
@@ -528,7 +610,7 @@ namespace ClassicUO.Game.GameObjects
         {
             if (
                 ProfileManager.CurrentProfile.EnableFootstepsSound
-                && IsHuman
+                && IsHuman && DruidFormBody == 0
                 && !IsHidden
                 && !IsDead
                 && !IsFlying
@@ -571,6 +653,8 @@ namespace ClassicUO.Game.GameObjects
         public override void ProcessAnimation(bool evalutate = false)
         {
             ProcessSteps(out var dir, evalutate);
+            if (evalutate && Sanctuary.CampaignBossAppearance.IsBoss(Graphic))
+                UpdateBossHeading(dir);
             ProcessFootstepsSound();
 
             if (LastAnimationChangeTime >= Time.Ticks || NoIterateAnimIndex())
@@ -608,6 +692,8 @@ namespace ClassicUO.Game.GameObjects
                     if (AnimationFromServer)
                     {
                         currentDelay += currentDelay * (_animationInterval + 1);
+                        currentDelay = ClassCombatClient.AnimationDelay(Serial, DruidFormBody != 0 ? _animationGroup : action,
+                            AnimationFrameCount == 0 ? fc : AnimationFrameCount, currentDelay);
 
                         if (AnimationFrameCount == 0)
                         {
@@ -738,9 +824,12 @@ namespace ClassicUO.Game.GameObjects
                             );
                     }
 
-                    int maxDelay =
-                        MovementSpeed.TimeToCompleteMovement(run, mounted)
-                        - (int)Client.Game.FrameDelay[1];
+                    int stepDelay = MovementSpeed.TimeToCompleteMovement(run, mounted);
+                    if (Serial == World.Player)
+                    {
+                        stepDelay = ClassStatsClient.MovementDelay(run, IsDead, stepDelay);
+                    }
+                    int maxDelay = stepDelay - (int)Client.Game.FrameDelay[1];
 
                     bool removeStep = delay >= maxDelay;
                     bool directionChange = false;
@@ -833,6 +922,12 @@ namespace ClassicUO.Game.GameObjects
                             }
                         }
 
+                        if (!directionChange && Sanctuary.CampaignBossAppearance.IsBoss(Graphic))
+                        {
+                            _bossRightStep = !_bossRightStep;
+                            _bossContactTime = Time.Ticks;
+                            _bossHasContact = true;
+                        }
                         X = (ushort)step.X;
                         Y = (ushort)step.Y;
                         Z = step.Z;
@@ -878,6 +973,7 @@ namespace ClassicUO.Game.GameObjects
 
             if (
                 IsHuman
+                && !UsesValkyrieBody
                 && !IsMounted
                 && !IsFlying
                 && !TestStepNoChangeDirection(this, GetGroupForAnimation(this, isParent: true))
@@ -942,7 +1038,7 @@ namespace ClassicUO.Game.GameObjects
             {
                 p.Y -= 22;
             }
-            else if (!IsMounted)
+            else if (!IsMounted || DruidFormBody != 0)
             {
                 p.Y += 22;
             }
@@ -964,7 +1060,7 @@ namespace ClassicUO.Game.GameObjects
             );
 
             p.X += (int)Offset.X + 22;
-            p.Y += (int)(Offset.Y - Offset.Z - (height + centerY + 8));
+            p.Y += (int)(Offset.Y - Offset.Z - ((height + centerY) * DruidFormScale + 8));
             p = Client.Game.Scene.Camera.WorldToScreen(p, true);
 
             if (ObjectHandlesStatus == ObjectHandlesStatus.DISPLAYING)

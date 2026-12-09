@@ -30,7 +30,7 @@ namespace ClassicUO.Renderer
             int current = 0;
             int target = x + y * width;
             bool inTransparentSpan = true;
-            while (current < target)
+            while (current <= target)
             {
                 int spanLength = ReadIntegerFromData(ref index);
                 current += spanLength;

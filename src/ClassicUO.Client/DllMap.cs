@@ -29,6 +29,13 @@ namespace ClassicUO
             // Get the executing assembly
             Assembly assembly = Assembly.GetAssembly(typeof(Microsoft.Xna.Framework.Graphics.ColorWriteChannels));
 
+            // Modern FNA installs this resolver through its module initializer.
+            if (RuntimeFeature.IsDynamicCodeCompiled
+                && assembly.GetType("Microsoft.Xna.Framework.FNADllMap") != null)
+            {
+                return;
+            }
+
             // Locate the config file
             string xmlPath = Path.Combine(AppContext.BaseDirectory, "FNA.dll.config");
 

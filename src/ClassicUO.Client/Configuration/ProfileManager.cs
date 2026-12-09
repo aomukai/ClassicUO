@@ -51,14 +51,12 @@ namespace ClassicUO.Configuration
             ValidateFields(CurrentProfile);
         }
 
-        public static void SetProfileAsDefault(Profile profile)
+        private static Profile NewFromDefault()
         {
-            Save(profile, RootPath, "default.json");
-        }
-
-        public static Profile NewFromDefault()
-        {
-            return ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
+            var profile = ConfigurationResolver.Load<Profile>(Path.Combine(RootPath, "default.json"), ProfileJsonContext.DefaultToUse.Profile) ?? new Profile();
+            profile.StoryJournalBookmarks = new();
+            profile.StoryJournalReadEntries = new();
+            return profile;
         }
 
         private static void ValidateFields(Profile profile)
@@ -92,6 +90,18 @@ namespace ClassicUO.Configuration
             {
                 profile.WindowClientBounds = new Point(profile.WindowClientBounds.X, 480);
             }
+
+            if (!profile.ContainerScaleDefaultsUpdated)
+            {
+                // Upgrade the previous default once and preserve custom sizes.
+                if (profile.ContainersScale == 100 && !profile.ScaleItemsInsideContainers)
+                {
+                    profile.ContainersScale = Profile.DefaultContainerScale;
+                    profile.ScaleItemsInsideContainers = true;
+                }
+
+                profile.ContainerScaleDefaultsUpdated = true;
+            }
         }
 
         public static void UnLoadProfile()
@@ -100,9 +110,9 @@ namespace ClassicUO.Configuration
             CurrentProfile = null;
         }
 
-        internal static void Save(Profile profile, string path, string filename = "profile.json")
+        internal static void Save(Profile profile, string path)
         {
-            ConfigurationResolver.Save(profile, Path.Combine(path, filename), ProfileJsonContext.DefaultToUse.Profile);
+            ConfigurationResolver.Save(profile, Path.Combine(path, "profile.json"), ProfileJsonContext.DefaultToUse.Profile);
             if (GlobalProfile != null)
             {
                 ConfigurationResolver.Save(GlobalProfile, Path.Combine(RootPath, "globalprofile.json"), ProfileJsonContext.DefaultToUse.GlobalProfile);

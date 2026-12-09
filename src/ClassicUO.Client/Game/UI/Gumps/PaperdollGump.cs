@@ -13,28 +13,28 @@ using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.Xml;
+using Sanctuary;
 
 namespace ClassicUO.Game.UI.Gumps
 {
     internal class PaperDollGump : TextContainerGump
     {
-        private static readonly ushort[] PeaceModeBtnGumps = { 0x07e5, 0x07e6, 0x07e7 };
-        private static readonly ushort[] WarModeBtnGumps = { 0x07e8, 0x07e9, 0x07ea };
-        private GumpPic _combatBook,
-            _racialAbilitiesBook;
-        private HitBox _hitBox;
-        private bool _isWarMode,
-            _isMinimized;
-
+        private const int SheetWidth = 612, SheetHeight = 408;
+        private bool _isMinimized;
+        private Point _sheetViewport;
         private PaperDollInteractable _paperDollInteractable;
-        private GumpPic _partyManifestPic;
-
+        private SanctuaryBackdrop _sheet;
+        private SanctuaryCharacterStats _companionStats;
+        private SanctuarySheetButton _minimizedSheet;
         private GumpPic _picBase;
-        private GumpPic _profilePic;
         private readonly List<EquipmentSlot> _slots = new List<EquipmentSlot>();
         private Label _titleLabel;
+        private Label _earnedTitleLabel;
+        private AlphaBlendControl _earnedTitleBackground;
+        private string _paperdollTitle;
         private GumpPic _virtueMenuPic;
-        private Button _warModeBtn;
+        private SanctuarySheetButton _movementModeBtn;
+        private string _movementCaption;
 
         public PaperDollGump(World world) : base(world, 0, 0)
         {
@@ -60,6 +60,19 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     _isMinimized = value;
 
+                    if (_sheet != null)
+                    {
+                        foreach (Control child in Children)
+                            child.IsVisible = !value;
+
+                        _minimizedSheet.IsVisible = value;
+                        Width = value ? _minimizedSheet.Width : SheetWidth;
+                        Height = value ? _minimizedSheet.Height : SheetHeight;
+                        UpdateTitle(_paperdollTitle);
+                        FitSheet();
+                        return;
+                    }
+
                     _picBase.Graphic = value
                         ? (ushort)0x7EE
                         : (ushort)(0x07d0 + (LocalSerial == World.Player ? 0 : 1));
@@ -70,6 +83,7 @@ namespace ClassicUO.Game.UI.Gumps
                     }
 
                     _picBase.IsVisible = true;
+                    if (_titleLabel != null) { UpdateTitle(_paperdollTitle); }
                     WantUpdateSize = true;
                 }
             }
@@ -81,242 +95,135 @@ namespace ClassicUO.Game.UI.Gumps
         {
             UIManager.SavePosition(LocalSerial, Location);
 
-            if (LocalSerial == World.Player)
-            {
-                if (_virtueMenuPic != null)
-                {
-                    _virtueMenuPic.MouseDoubleClick -= VirtueMenu_MouseDoubleClickEvent;
-                }
-
-                if (_partyManifestPic != null)
-                {
-                    _partyManifestPic.MouseDoubleClick -= PartyManifest_MouseDoubleClickEvent;
-                }
-            }
-
             Clear();
             base.Dispose();
         }
 
-        private void _hitBox_MouseUp(object sender, MouseEventArgs e)
-        {
-            if (e.Button == MouseButtonType.Left && !IsMinimized)
-            {
-                IsMinimized = true;
-            }
-        }
-
         private void BuildGump()
         {
-            _picBase?.Dispose();
-            _hitBox?.Dispose();
-
-            var showPaperdollBooks =
-                LocalSerial == World.Player && World.ClientFeatures.PaperdollBooks;
-            var showRacialAbilitiesBook =
-                showPaperdollBooks && Client.Game.UO.Version >= ClientVersion.CV_7000;
-
-            if (LocalSerial == World.Player)
+            bool companion = CanLift && World.Player?.SanctuaryStoryCompanion == LocalSerial;
+            if (LocalSerial == World.Player || companion)
             {
-                Add(_picBase = new GumpPic(0, 0, 0x07d0, 0));
-                _picBase.MouseDoubleClick += _picBase_MouseDoubleClick;
-
-                //HELP BUTTON
-                Add(
-                    new Button((int)Buttons.Help, 0x07ef, 0x07f0, 0x07f1)
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 0,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                //OPTIONS BUTTON
-                Add(
-                    new Button((int)Buttons.Options, 0x07d6, 0x07d7, 0x07d8)
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 1,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                // LOG OUT BUTTON
-                Add(
-                    new Button((int)Buttons.LogOut, 0x07d9, 0x07da, 0x07db)
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 2,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                if (Client.Game.UO.Version < ClientVersion.CV_500A)
-                {
-                    // JOURNAL BUTTON
-                    Add(
-                        new Button((int)Buttons.Journal, 0x7dc, 0x7dd, 0x7de)
-                        {
-                            X = 185,
-                            Y = 44 + 27 * 3,
-                            ButtonAction = ButtonAction.Activate
-                        }
-                    );
-                }
-                else
-                {
-                    // QUESTS BUTTON
-                    Add(
-                        new Button((int)Buttons.Quests, 0x57b5, 0x57b7, 0x57b6)
-                        {
-                            X = 185,
-                            Y = 44 + 27 * 3,
-                            ButtonAction = ButtonAction.Activate
-                        }
-                    );
-                }
-
-                // SKILLS BUTTON
-                Add(
-                    new Button((int)Buttons.Skills, 0x07df, 0x07e0, 0x07e1)
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 4,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                // GUILD BUTTON
-                Add(
-                    new Button((int)Buttons.Guild, 0x57b2, 0x57b4, 0x57b3)
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 5,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                // TOGGLE PEACE/WAR BUTTON
-                Mobile mobile = World.Mobiles.Get(LocalSerial);
-
-                _isWarMode = mobile?.InWarMode ?? false;
-                ushort[] btngumps = _isWarMode ? WarModeBtnGumps : PeaceModeBtnGumps;
-
-                Add(
-                    _warModeBtn = new Button(
-                        (int)Buttons.PeaceWarToggle,
-                        btngumps[0],
-                        btngumps[1],
-                        btngumps[2]
-                    )
-                    {
-                        X = 185,
-                        Y = 44 + 27 * 6,
-                        ButtonAction = ButtonAction.Activate
-                    }
-                );
-
-                int profileX = 25;
-                const int SCROLLS_STEP = 14;
-
-                if (showRacialAbilitiesBook)
-                {
-                    profileX += SCROLLS_STEP;
-                }
-
-                Add(_profilePic = new GumpPic(profileX, 196, 0x07D2, 0));
-                _profilePic.MouseDoubleClick += Profile_MouseDoubleClickEvent;
-
-                profileX += SCROLLS_STEP;
-
-                Add(_partyManifestPic = new GumpPic(profileX, 196, 0x07D2, 0));
-                _partyManifestPic.MouseDoubleClick += PartyManifest_MouseDoubleClickEvent;
-
-                _hitBox = new HitBox(228, 260, 16, 16);
-                _hitBox.MouseUp += _hitBox_MouseUp;
-
-                Add(_hitBox);
-            }
-            else
-            {
-                Add(_picBase = new GumpPic(0, 0, 0x07d1, 0));
-                Add(_profilePic = new GumpPic(25, 196, 0x07D2, 0));
-                _profilePic.MouseDoubleClick += Profile_MouseDoubleClickEvent;
+                BuildCharacterSheet(companion);
+                return;
             }
 
-            // STATUS BUTTON
-            Add(
-                new Button((int)Buttons.Status, 0x07eb, 0x07ec, 0x07ed)
-                {
-                    X = 185,
-                    Y = 44 + 27 * 7,
-                    ButtonAction = ButtonAction.Activate
-                }
-            );
-
-            // Virtue menu
+            Add(_picBase = new GumpPic(0, 0, 0x07d1, 0));
+            _picBase.MouseDoubleClick += _picBase_MouseDoubleClick;
+            var profile = Add(new GumpPic(25, 196, 0x07D2, 0));
+            profile.MouseDoubleClick += Profile_MouseDoubleClickEvent;
+            Add(new Button((int)Buttons.Status, 0x07eb, 0x07ec, 0x07ed)
+            {
+                X = 185, Y = 233, ButtonAction = ButtonAction.Activate
+            });
             Add(_virtueMenuPic = new GumpPic(80, 4, 0x0071, 0));
             _virtueMenuPic.MouseDoubleClick += VirtueMenu_MouseDoubleClickEvent;
+            AddEquipment(2, 162, 70, 8, 19);
 
-            // Equipment slots for hat/earrings/neck/ring/bracelet
+            _titleLabel = Add(new Label("", false, 0x0386, 185, font: 1) { X = 39, Y = 262 });
+            _earnedTitleBackground = Add(new AlphaBlendControl(0.9f)
+            { X = 16, Y = 256, Width = 230, Height = 50, IsVisible = false, AcceptMouseInput = false });
+            _earnedTitleLabel = Add(new Label("", true, 0x0481, 218, font: 1)
+            { X = 22, Y = 262, IsVisible = false, AcceptMouseInput = false });
+            RequestUpdateContents();
+        }
 
-            // add left
-            var initialPos = new Point(2, 70);
+        private void BuildCharacterSheet(bool companion)
+        {
+            Width = SheetWidth;
+            Height = SheetHeight;
+            WantUpdateSize = false;
+            _sheet = Add(new SanctuaryBackdrop("character-frame", SheetWidth, SheetHeight));
+            var mobile = World.Mobiles.Get(LocalSerial);
+            _minimizedSheet = Add(new SanctuarySheetButton(0, 0, 126, companion ? mobile?.Name ?? "Companion" : "Character", () => IsMinimized = false)
+            { IsVisible = false, CanMove = true });
+            _titleLabel = Add(new Label(mobile?.Name ?? "", true, 0x0481, 447, font: 0) { X = 28, Y = 13 });
+            _earnedTitleLabel = Add(new Label("", true, 0x0481, 447, font: 0)
+            { X = 28, Y = 13, IsVisible = false });
+            Add(new SanctuarySheetButton(483, 17, 53, "Fold", () => IsMinimized = true));
+            Add(new SanctuarySheetButton(543, 17, 53, "Close", Dispose));
 
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y, Layer.Helmet, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21, Layer.Earrings, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 2, Layer.Necklace, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 3, Layer.Ring, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 4, Layer.Bracelet, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 5, Layer.Tunic, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 6, Layer.OneHanded, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 7, Layer.TwoHanded, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 8, Layer.Talisman, this));
+            Add(new Label("Equipment", true, 0x0481, font: 0) { X = 23, Y = 70 });
+            Add(new Line(22, 90, 190, 1, 0xFF406989) { AcceptMouseInput = false });
+            Add(new Line(226, 70, 1, 278, 0xFF35516D) { AcceptMouseInput = false });
+            AddEquipment(22, 194, 107, 29, 85);
 
-            // add right
-            initialPos.X = 160 + 2;
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y, Layer.Robe, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21, Layer.Gloves, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 2, Layer.Pants, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 3, Layer.Arms, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 4, Layer.Cloak, this));
-            _slots.Add(new EquipmentSlot(0, initialPos.X, initialPos.Y + 21 * 5, Layer.Shoes, this));
-
-            foreach (var slot in _slots)
-                Add(slot);
-
-            // Paperdoll control!
-            _paperDollInteractable = new PaperDollInteractable(8, 19, LocalSerial, this);
-            Add(_paperDollInteractable);
-
-            if (showPaperdollBooks)
+            if (companion)
             {
-                Add(_combatBook = new GumpPic(156, 200, 0x2B34, 0));
-                _combatBook.MouseDoubleClick += (sender, e) =>
-                {
-                    GameActions.OpenAbilitiesBook(World);
-                };
-
-                if (showRacialAbilitiesBook)
-                {
-                    Add(_racialAbilitiesBook = new GumpPic(23, 200, 0x2B28, 0));
-
-                    _racialAbilitiesBook.MouseDoubleClick += (sender, e) =>
-                    {
-                        if (UIManager.GetGump<RacialAbilitiesBookGump>() == null)
-                        {
-                            UIManager.Add(new RacialAbilitiesBookGump(World, 100, 100));
-                        }
-                    };
-                }
+                _companionStats = Add(new SanctuaryCharacterStats(World, LocalSerial) { Width = SheetWidth, Height = 356 });
+                Add(new Line(22, 358, 568, 1, 0xFF35516D) { AcceptMouseInput = false });
+                if (mobile?.FindItemByLayer(Layer.Backpack) != null)
+                    AddSheetButton(22, 369, 83, "Backpack", Buttons.Backpack).SetTooltip("Open this companion's backpack or drop an item here.");
+                RequestUpdateContents();
+                return;
             }
 
-            // Name and title
-            _titleLabel = new Label("", false, 0x0386, 185, font: 1) { X = 39, Y = 262 };
+            if (World.ClientFeatures.PaperdollBooks)
+            {
+                Add(new SanctuarySheetButton(22, 306, 86, "Abilities", () => GameActions.OpenAbilitiesBook(World)));
+                if (Client.Game.UO.Version >= ClientVersion.CV_7000)
+                    Add(new SanctuarySheetButton(124, 306, 88, "Racial", OpenRacialAbilities));
+            }
+            AddSheetButton(22, 332, 86, "Profile", Buttons.Profile);
+            AddSheetButton(124, 332, 88, "Buffs", Buttons.Buffs);
 
-            Add(_titleLabel);
-
+            Add(new SanctuaryCharacterStats(World) { Width = SheetWidth, Height = 356 });
+            AddSheetButton(432, 332, 77, "Log Out", Buttons.LogOut);
+            Add(new Line(22, 358, 568, 1, 0xFF35516D) { AcceptMouseInput = false });
+            AddSheetButton(22, 369, 69, "Backpack", Buttons.Backpack).SetTooltip("Open your backpack or drop an item here.");
+            AddSheetButton(96, 369, 53, "Class", Buttons.Skills);
+            AddSheetButton(154, 369, 56, "Skills", Buttons.Quests);
+            AddSheetButton(215, 369, 65, "Journal", Buttons.AvatarJournal, primary: true);
+            AddSheetButton(285, 369, 55, "Party", Buttons.Party);
+            AddSheetButton(345, 369, 53, "Guild", Buttons.Guild);
+            AddSheetButton(403, 369, 61, "Options", Buttons.Options);
+            _movementModeBtn = AddSheetButton(469, 369, 51, "Run", Buttons.MovementToggle);
             RequestUpdateContents();
+        }
+
+        internal void SetCompanionStats(CompanionEquipmentStyle style, int[] values, CompanionSkillStat[] skills, bool includesSkills) =>
+            _companionStats?.SetCompanionStats(style, values, skills, includesSkills);
+
+        private void FitSheet()
+        {
+            var bounds = Client.Game.ClientBounds;
+            _sheetViewport = new Point(bounds.Width, bounds.Height);
+            X = Math.Clamp(X, 0, Math.Max(0, _sheetViewport.X - Width));
+            Y = Math.Clamp(Y, 0, Math.Max(0, _sheetViewport.Y - Height));
+        }
+
+        protected override void OnDragEnd(int x, int y)
+        {
+            base.OnDragEnd(x, y);
+            if (_sheet != null)
+                FitSheet();
+        }
+
+        private SanctuarySheetButton AddSheetButton(int x, int y, int width, string caption, Buttons action, bool primary = false) =>
+            Add(new SanctuarySheetButton(x, y, width, caption, () => OnButtonClick((int)action), primary));
+
+        private void AddEquipment(int left, int right, int y, int bodyX, int bodyY)
+        {
+            _slots.Clear();
+            Layer[] leftLayers = [Layer.Helmet, Layer.Earrings, Layer.Necklace, Layer.Ring, Layer.Bracelet,
+                Layer.Tunic, Layer.OneHanded, Layer.TwoHanded, Layer.Talisman];
+            Layer[] rightLayers = [Layer.Robe, Layer.Gloves, Layer.Pants, Layer.Arms, Layer.Cloak, Layer.Shoes];
+            for (int i = 0; i < leftLayers.Length; i++)
+                _slots.Add(Add(new EquipmentSlot(0, left, y + 21 * i, leftLayers[i], this)));
+            for (int i = 0; i < rightLayers.Length; i++)
+                _slots.Add(Add(new EquipmentSlot(0, right, y + 21 * i, rightLayers[i], this)));
+            if (_sheet != null)
+                _slots.Add(Add(new EquipmentSlot(0, right, y + 21 * rightLayers.Length, Layer.Torso, this)));
+            _paperDollInteractable = Add(new PaperDollInteractable(bodyX, bodyY, LocalSerial, this));
+        }
+
+        private void OpenRacialAbilities()
+        {
+            var gump = UIManager.GetGump<RacialAbilitiesBookGump>();
+            if (gump == null)
+                UIManager.Add(new RacialAbilitiesBookGump(World, 100, 100));
+            else
+                gump.BringOnTop();
         }
 
         private void _picBase_MouseDoubleClick(object sender, MouseDoubleClickEventArgs e)
@@ -329,7 +236,42 @@ namespace ClassicUO.Game.UI.Gumps
 
         public void UpdateTitle(string text)
         {
-            _titleLabel.Text = text;
+            _paperdollTitle = text;
+            string earned = CharacterTitlesClient.Text(LocalSerial);
+            bool custom = earned != null;
+            _titleLabel.Text = FormatTitle(text ?? World.Mobiles.Get(LocalSerial)?.Name ?? "");
+            _titleLabel.IsVisible = !custom && !IsMinimized;
+            _earnedTitleLabel.Text = earned ?? "";
+            _earnedTitleLabel.IsVisible = custom && !IsMinimized;
+            if (_earnedTitleBackground != null)
+            {
+                _earnedTitleBackground.IsVisible = _earnedTitleLabel.IsVisible;
+                _earnedTitleBackground.Height = Math.Max(50, _earnedTitleLabel.Height + 12);
+            }
+            WantUpdateSize = _sheet == null;
+        }
+
+        private static string FormatTitle(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return text;
+            }
+
+            int marker = text.LastIndexOf(" Level ", StringComparison.Ordinal);
+            if (marker > 0)
+            {
+                ReadOnlySpan<char> progression = text.AsSpan(marker + 7);
+                int separator = progression.IndexOf(' ');
+                if (separator > 0
+                    && int.TryParse(progression[..separator], out int level) && level > 0
+                    && DiabloClasses.TryFromDisplayName(progression[(separator + 1)..], out _))
+                {
+                    return text[..marker] + "\n" + text[(marker + 1)..];
+                }
+            }
+
+            return text;
         }
 
         private void VirtueMenu_MouseDoubleClickEvent(object sender, MouseDoubleClickEventArgs args)
@@ -354,26 +296,17 @@ namespace ClassicUO.Game.UI.Gumps
             }
         }
 
-        private void PartyManifest_MouseDoubleClickEvent(
-            object sender,
-            MouseDoubleClickEventArgs args
-        )
+        private void OpenPartyManifest()
         {
-            if (args.Button == MouseButtonType.Left)
+            PartyGump party = UIManager.GetGump<PartyGump>();
+            if (party == null)
             {
-                PartyGump party = UIManager.GetGump<PartyGump>();
-
-                if (party == null)
-                {
-                    int x = Client.Game.ClientBounds.Width / 2 - 272;
-                    int y = Client.Game.ClientBounds.Height / 2 - 240;
-                    UIManager.Add(new PartyGump(World, x, y, World.Party.CanLoot));
-                }
-                else
-                {
-                    party.BringOnTop();
-                }
+                int x = Client.Game.ClientBounds.Width / 2 - 272;
+                int y = Client.Game.ClientBounds.Height / 2 - 240;
+                UIManager.Add(new PartyGump(World, x, y, World.Party.CanLoot));
             }
+            else
+                party.BringOnTop();
         }
 
         public override void Update()
@@ -384,22 +317,33 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             Mobile mobile = World.Mobiles.Get(LocalSerial);
-
-            if (mobile != null && mobile.IsDestroyed)
+            if (mobile is { IsDestroyed: true } || _companionStats != null
+                && (mobile == null || !CanLift || World.Player?.SanctuaryStoryCompanion != LocalSerial))
             {
                 Dispose();
-
                 return;
             }
 
-            // This is to update the state of the war mode button.
-            if (mobile != null && _isWarMode != mobile.InWarMode && LocalSerial == World.Player)
+            if (_sheet != null)
             {
-                _isWarMode = mobile.InWarMode;
-                ushort[] btngumps = _isWarMode ? WarModeBtnGumps : PeaceModeBtnGumps;
-                _warModeBtn.ButtonGraphicNormal = btngumps[0];
-                _warModeBtn.ButtonGraphicPressed = btngumps[1];
-                _warModeBtn.ButtonGraphicOver = btngumps[2];
+                var bounds = Client.Game.ClientBounds;
+                if (_sheetViewport.X != bounds.Width || _sheetViewport.Y != bounds.Height)
+                    FitSheet();
+            }
+
+            if (_movementModeBtn != null)
+            {
+                string caption = ClassCombatClient.Enabled
+                    ? (ClassCombatClient.Running ? "Run" : "Walk")
+                    : (World.Player.InWarMode ? "War" : "Peace");
+                if (_movementCaption != caption)
+                {
+                    _movementCaption = caption;
+                    _movementModeBtn.SetCaption(caption);
+                    _movementModeBtn.SetTooltip(ClassCombatClient.Enabled
+                        ? "Toggle walk or run. Running disables defense and blocking during moving steps."
+                        : "Toggle war mode.");
+                }
             }
 
             base.Update();
@@ -424,7 +368,8 @@ namespace ClassicUO.Game.UI.Gumps
                     && UIManager.MouseOverControl?.RootParent == this
                 )
                 {
-                    if (Client.Game.UO.GameCursor.ItemHold.ItemData.AnimID != 0)
+                    if (Client.Game.UO.GameCursor.ItemHold.ItemData.AnimID != 0
+                        && !BeltLanternGraphics.Matches(Client.Game.UO.GameCursor.ItemHold.Graphic))
                     {
                         if (
                             mobile != null
@@ -450,6 +395,8 @@ namespace ClassicUO.Game.UI.Gumps
             if (button == MouseButtonType.Left && World.InGame)
             {
                 Mobile container = World.Mobiles.Get(LocalSerial);
+                if (container == null)
+                    return;
 
                 if (Client.Game.UO.GameCursor.ItemHold.Enabled)
                 {
@@ -475,7 +422,7 @@ namespace ClassicUO.Game.UI.Gumps
                             if (Client.Game.UO.GameCursor.ItemHold.ItemData.IsWearable)
                             {
                                 Item equipment = container.FindItemByLayer(
-                                    (Layer)Client.Game.UO.GameCursor.ItemHold.ItemData.Layer
+                                    Client.Game.UO.GameCursor.ItemHold.EquipLayer
                                 );
 
                                 if (equipment == null)
@@ -539,7 +486,7 @@ namespace ClassicUO.Game.UI.Gumps
                 //GameActions.DoubleClick(0x8000_0000 | LocalSerial);
                 Client.Game.GetScene<GameScene>()?.DoubleClickDelayed(LocalSerial);
 
-                IsMinimized = bool.Parse(xml.GetAttribute("isminimized"));
+                IsMinimized = bool.TryParse(xml.GetAttribute("isminimized"), out bool minimized) && minimized;
             }
             else
             {
@@ -551,7 +498,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             Mobile mobile = World.Mobiles.Get(LocalSerial);
 
-            if (mobile != null && mobile.Title != _titleLabel.Text)
+            if (mobile != null && mobile.Title != _paperdollTitle)
             {
                 UpdateTitle(mobile.Title);
             }
@@ -576,7 +523,10 @@ namespace ClassicUO.Game.UI.Gumps
                 && !Client.Game.UO.GameCursor.ItemHold.IsFixedPosition
             )
             {
-                OnMouseUp(0, 0, MouseButtonType.Left);
+                if ((Buttons)buttonID == Buttons.Backpack && World.Mobiles.Get(LocalSerial)?.FindItemByLayer(Layer.Backpack) is Item backpack)
+                    GameActions.DropItem(Client.Game.UO.GameCursor.ItemHold.Serial, 0xFFFF, 0xFFFF, 0, backpack.Serial);
+                else
+                    OnMouseUp(0, 0, MouseButtonType.Left);
 
                 return;
             }
@@ -584,7 +534,7 @@ namespace ClassicUO.Game.UI.Gumps
             switch ((Buttons)buttonID)
             {
                 case Buttons.Help:
-                    GameActions.RequestHelp();
+                    GameActions.OpenHelp(World);
 
                     break;
 
@@ -604,18 +554,52 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case Buttons.Quests:
-                    GameActions.RequestQuestMenu(World);
+                    GameActions.OpenSkills(World);
 
                     break;
 
                 case Buttons.Skills:
-                    GameActions.OpenSkills(World);
+                    GameActions.Say("[Class");
 
                     break;
 
                 case Buttons.Guild:
                     GameActions.OpenGuildGump(World);
 
+                    break;
+
+                case Buttons.MovementToggle:
+                    if (ClassCombatClient.Enabled)
+                        ClassCombatClient.ToggleMovement();
+                    else
+                        GameActions.ToggleWarMode(World.Player);
+                    break;
+
+                case Buttons.Backpack:
+                    if (_companionStats == null)
+                        GameActions.OpenBackpack(World);
+                    else if (World.Mobiles.Get(LocalSerial)?.FindItemByLayer(Layer.Backpack) is { } companionPack)
+                        GameActions.DoubleClick(World, companionPack.Serial);
+                    break;
+
+                case Buttons.AvatarJournal:
+                    SanctuaryJournalGump.Open(World);
+                    break;
+
+                case Buttons.Party:
+                    OpenPartyManifest();
+                    break;
+
+                case Buttons.Profile:
+                    GameActions.RequestProfile(LocalSerial);
+                    break;
+
+                case Buttons.Buffs:
+                    var buffs = UIManager.GetGump<BuffGump>();
+                    if (buffs == null)
+                        UIManager.Add(new BuffGump(World, 100, 100));
+                    else
+                        buffs.BringOnTop();
                     break;
 
                 case Buttons.PeaceWarToggle:
@@ -629,21 +613,7 @@ namespace ClassicUO.Game.UI.Gumps
                     {
                         UIManager.GetGump<BaseHealthBarGump>(LocalSerial)?.Dispose();
 
-                        StatusGumpBase status = StatusGumpBase.GetStatusGump();
-
-                        if (status == null)
-                        {
-                            UIManager.Add(
-                                StatusGumpBase.AddStatusGump(World,
-                                    Mouse.Position.X - 100,
-                                    Mouse.Position.Y - 25
-                                )
-                            );
-                        }
-                        else
-                        {
-                            status.BringOnTop();
-                        }
+                        GameActions.OpenStatusBar(World);
                     }
                     else
                     {
@@ -652,7 +622,12 @@ namespace ClassicUO.Game.UI.Gumps
                             break;
                         }
 
-                        if (ProfileManager.CurrentProfile.CustomBarsToggled)
+                        if (World.Mobiles.Get(LocalSerial) is { } mobile && SanctuaryAvatarHealthGump.UsesPortrait(World, mobile))
+                        {
+                            UIManager.Add(SanctuaryAvatarHealthGump.At(World, mobile,
+                                Mouse.Position.X - SanctuaryAvatarHealthGump.FrameWidth / 2, Mouse.Position.Y - 5));
+                        }
+                        else if (ProfileManager.CurrentProfile.CustomBarsToggled)
                         {
                             Rectangle bounds = new Rectangle(
                                 0,
@@ -697,7 +672,13 @@ namespace ClassicUO.Game.UI.Gumps
             Skills,
             Guild,
             PeaceWarToggle,
-            Status
+            MovementToggle,
+            Status,
+            Backpack,
+            AvatarJournal,
+            Party,
+            Profile,
+            Buffs
         }
 
         private class EquipmentSlot : Control
@@ -721,9 +702,16 @@ namespace ClassicUO.Game.UI.Gumps
                 _paperDollGump = paperDollGump;
                 Layer = layer;
 
-                Add(new GumpPicTiled(0, 0, 19, 20, 0x243A) { AcceptMouseInput = false });
-
-                Add(new GumpPic(0, 0, 0x2344, 0) { AcceptMouseInput = false });
+                if (paperDollGump._sheet != null)
+                {
+                    Add(new Line(0, 0, Width, Height, 0xFF456989) { AcceptMouseInput = false });
+                    Add(new Line(1, 1, Width - 2, Height - 2, 0xFF212632) { AcceptMouseInput = false });
+                }
+                else
+                {
+                    Add(new GumpPicTiled(0, 0, 19, 20, 0x243A) { AcceptMouseInput = false });
+                    Add(new GumpPic(0, 0, 0x2344, 0) { AcceptMouseInput = false });
+                }
 
                 AcceptMouseInput = true;
 
@@ -740,7 +728,12 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     _itemGump?.Dispose();
                     _itemGump = null;
-                    SetTooltip($"{Layer} slot");
+                    SetTooltip(Layer switch
+                    {
+                        Layer.Talisman => "Belt lantern slot",
+                        Layer.Torso => "Chest armor slot",
+                        _ => $"{Layer} slot"
+                    });
                 }
 
                 Mobile mobile = _paperDollGump.World.Mobiles.Get(_paperDollGump.LocalSerial);
@@ -749,7 +742,8 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     Item it_at_layer = mobile.FindItemByLayer(Layer);
 
-                    if ((it_at_layer != null && _itemGump != null && _itemGump.LocalSerial != it_at_layer.Serial) || _itemGump == null)
+                    if (it_at_layer != null && (_itemGump == null || _itemGump.LocalSerial != it_at_layer.Serial
+                        || _itemGump.Graphic != it_at_layer.DisplayedGraphic))
                     {
                         if (_itemGump != null)
                         {

@@ -20,19 +20,15 @@ namespace ClassicUO.Game.UI.Gumps
         private const int HEIGHT = 500;
         private const ushort HUE_FONT = 0xFFFF;
 
-        private bool _isMarkerListModified;
-
         private ScrollArea _scrollArea;
         private readonly SearchTextBoxControl _searchTextBox;
 
         private string _searchText = "";
         private int _categoryId = 0;
 
-        private static List<WMapMarker> _markers = new List<WMapMarker>();
+        private List<WMapMarker> _markers = new List<WMapMarker>();
 
         private static readonly List<WMapMarkerFile> _markerFiles = WorldMapGump._markerFiles;
-
-        private readonly string _userMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
 
         private readonly int MARKERS_CATEGORY_GROUP_INDEX = 10;
 
@@ -233,7 +229,6 @@ namespace ClassicUO.Game.UI.Gumps
 
                 var newElement = new MakerManagerControl(this, marker.value, i, marker.idx, isEditable);
                 newElement.RemoveMarkerEvent += MarkerRemoveEventHandler;
-                newElement.EditMarkerEvent += MarkerEditEventHandler;
 
                 _scrollArea.Add(newElement);
                 i += 25;
@@ -250,8 +245,7 @@ namespace ClassicUO.Game.UI.Gumps
                 Remove(_scrollArea);
                 //Redraw List
                 DrawArea(_markerFiles[_categoryId].IsEditable);
-                //Mark list as Modified
-                _isMarkerListModified = true;
+                SaveUserMarkers(_markers);
             }
         }
 
@@ -288,30 +282,6 @@ namespace ClassicUO.Game.UI.Gumps
             DrawArea(_markerFiles[_categoryId].IsEditable);
         }
 
-        private void MarkerEditEventHandler(object sender, EventArgs e)
-        {
-            _isMarkerListModified = true;
-        }
-
-        public override void Dispose()
-        {
-            if (_isMarkerListModified)
-            {
-                using (StreamWriter writer = new StreamWriter(_userMarkersFilePath, false))
-                {
-                    foreach (var marker in _markers)
-                    {
-                        var newLine = $"{marker.X},{marker.Y},{marker.MapId},{marker.Name},{marker.MarkerIconName},{marker.ColorName},4";
-
-                        writer.WriteLine(newLine);
-                    }
-                }
-                _isMarkerListModified = false;
-                ReloadUserMarkers();
-            }
-            base.Dispose();
-        }
-
         internal class DrawTexture : Control
         {
             public Texture2D Texture;
@@ -338,7 +308,7 @@ namespace ClassicUO.Game.UI.Gumps
         private sealed class MakerManagerControl : Control
         {
             private readonly MarkersManagerGump _gump;
-            private readonly WMapMarker _marker;
+            private WMapMarker _marker;
             private readonly int _y;
             private readonly int _idx;
             private readonly bool _isEditable;
@@ -351,7 +321,6 @@ namespace ClassicUO.Game.UI.Gumps
             private DrawTexture _iconTexture;
 
             public event EventHandler RemoveMarkerEvent;
-            public event EventHandler EditMarkerEvent;
 
             private enum ButtonsOption
             {
@@ -428,6 +397,7 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (sender is WMapMarker editedMarker)
                 {
+                    _marker = editedMarker;
                     _labelName.Text = editedMarker.Name;
                     _labelColor.Text = editedMarker.ColorName;
                     _labelX.Text = editedMarker.X.ToString();
@@ -439,7 +409,7 @@ namespace ClassicUO.Game.UI.Gumps
                     }
                         
 
-                    EditMarkerEvent.Raise();
+
                 }
             }
 
@@ -452,7 +422,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                         existingGump?.Dispose();
 
-                        var editUserMarkerGump = new UserMarkersGump(_gump.World, _marker.X, _marker.Y, _markers, _marker.ColorName, _marker.MarkerIconName, true, _idx);
+                        var editUserMarkerGump = new UserMarkersGump(_gump.World, _marker.X, _marker.Y, _gump._markers, _marker.ColorName, _marker.MarkerIconName, true, _idx);
                         editUserMarkerGump.EditEnd += OnEditEnd;
 
                         UIManager.Add(editUserMarkerGump);

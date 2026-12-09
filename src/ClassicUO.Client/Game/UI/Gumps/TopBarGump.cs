@@ -224,7 +224,7 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case Buttons.Journal:
-                    GameActions.OpenJournal(World);
+                    SanctuaryJournalGump.Open(World);
 
                     break;
 

@@ -125,6 +125,8 @@ namespace ClassicUO.Game.GameObjects
         public bool IsCorpse => /*MathHelper.InRange(Graphic, 0x0ECA, 0x0ED2) ||*/
             Graphic == 0x2006;
 
+        public bool SmallCorpse { get; set; }
+
         public bool OnGround => !SerialHelper.IsValid(Container);
 
         public uint RootContainer

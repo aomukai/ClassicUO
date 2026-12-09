@@ -7,6 +7,7 @@ using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Utility.Platforms;
 using Microsoft.Xna.Framework;
+using System;
 using System.Collections.Generic;
 
 namespace ClassicUO.Game.UI.Controls
@@ -182,6 +183,35 @@ namespace ClassicUO.Game.UI.Controls
 
             //if (Width != _gameText.Width)
             //    Width = _gameText.Width;
+        }
+
+        internal void ApplySanctuaryColors(uint textColor, bool hideUnusedScrollbar = false)
+        {
+            if (_gameText.IsHTML && !string.IsNullOrEmpty(_gameText.Text))
+            {
+                // Native guild status colors are authored for a pale background.
+                string text = _gameText.Text
+                    .Replace("COLOR=#000066", "COLOR=#B9C9FF", StringComparison.OrdinalIgnoreCase)
+                    .Replace("COLOR=#006600", "COLOR=#ADD59B", StringComparison.OrdinalIgnoreCase)
+                    .Replace("COLOR=#000099", "COLOR=#B9C9FF", StringComparison.OrdinalIgnoreCase);
+                _gameText.HTMLColor = textColor;
+                _gameText.Hue = 0;
+                // The Text setter rebuilds the per-glyph HTML layout used by the atlas renderer.
+                _gameText.Text = string.Empty;
+                _gameText.Text = text;
+            }
+
+            if (HasBackground && Children.Count > 0 && Children[0] is ResizePic background)
+            {
+                background.Dispose();
+                Insert(0, new Line(0, 0, background.Width, background.Height, 0xFF231D24)
+                {
+                    AcceptMouseInput = false
+                });
+            }
+
+            if (hideUnusedScrollbar && _scrollBar.MaxValue == 0)
+                _scrollBar.IsVisible = false;
         }
 
         protected override void OnMouseWheel(MouseEventType delta)

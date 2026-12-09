@@ -307,7 +307,8 @@ namespace ClassicUO.Network
             uint clientIP,
             int serverIndex,
             uint slot,
-            byte profession
+            byte profession,
+            ushort appearanceTemplate
         )
         {
             const byte ID = 0x00;
@@ -342,7 +343,9 @@ namespace ClassicUO.Network
             writer.WriteUInt32BE(0x01);
             writer.WriteUInt32BE(0x00);
             writer.WriteUInt8(profession);
-            writer.WriteZero(15);
+            writer.WriteUInt16BE(appearanceTemplate == 0 ? (ushort)0 : Sanctuary.AppearanceTemplates.CreationMarker);
+            writer.WriteUInt16BE(appearanceTemplate);
+            writer.WriteZero(11);
 
             byte val;
 

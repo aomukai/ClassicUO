@@ -11,6 +11,7 @@ using ClassicUO.Assets;
 using ClassicUO.Renderer;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Sanctuary;
 using MathHelper = ClassicUO.Utility.MathHelper;
 
 namespace ClassicUO.Game.GameObjects
@@ -18,6 +19,21 @@ namespace ClassicUO.Game.GameObjects
     internal partial class Item
     {
         private static EquipConvData? _equipConvData;
+
+        internal bool IsThroneRoomFloor => Graphic == WorldDecorationGraphics.ThroneRoomFloor && Z == 0
+            && (Flags & Flags.Movable) == 0 && WorldDecorationGraphics.InThroneRoom(World.MapIndex, X, Y)
+            && World.Player is { } viewer && WorldDecorationGraphics.InThroneRoom(World.MapIndex, viewer.X, viewer.Y);
+
+        internal bool IsMausoleumScenery => OnGround && Z is >= 0 and <= 6 && (Flags & Flags.Movable) == 0
+            && (Graphic is 0x051C or 0x027E || Graphic == WorldDecorationGraphics.MausoleumAltarBlocker
+                && WorldDecorationGraphics.InAltarFootprint(X - WorldDecorationGraphics.MausoleumX, Y - WorldDecorationGraphics.MausoleumY))
+            && WorldDecorationGraphics.InMausoleum(World.MapIndex, X, Y)
+            && World.Player is { } viewer && WorldDecorationGraphics.InMausoleum(World.MapIndex, viewer.X, viewer.Y);
+
+        internal bool IsDiabloChamberScenery => (Flags & Flags.Movable) == 0
+            && WorldDecorationGraphics.IsDiabloCaveTerrain(World.MapIndex, X, Y, Graphic)
+            && World.Player is { } player && WorldDecorationGraphics.InDiabloCave(World.MapIndex, player.X, player.Y)
+            && (Z == 0 || (Z == 8 && Graphic is 0x1A07 or 0x1A08));
 
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
         {
@@ -40,6 +56,15 @@ namespace ClassicUO.Game.GameObjects
                 return false;
             }
 
+            if (OnGround && World.MapIndex == 1 && DespiseLighting.IsGlowingMushroom(X, Y, Graphic, Hue))
+                Client.Game.GetScene<GameScene>().AddSoftLight(posX + 22, posY + 22, 94, Hue, 0.64f);
+            else if (OnGround && Graphic == WorldDecorationGraphics.DiabloLavaBarrier)
+            {
+                if (X % 4 == Y % 4 && (X & 1) == 0)
+                    Client.Game.GetScene<GameScene>().AddSoftLight(posX + 22, posY + 22, 126, 0x0030, 0.75f);
+                return false;
+            }
+
             //Engine.DebugInfo.ItemsRendered++;
             Vector3 hueVec;
 
@@ -56,6 +81,11 @@ namespace ClassicUO.Game.GameObjects
 
             ushort hue = Hue;
             ushort graphic = DisplayedGraphic;
+            if (OnGround && graphic == CampGraphics.Bonfire)
+            {
+                graphic += (ushort)(Time.Ticks / CampGraphics.BonfireFrameMilliseconds % CampGraphics.BonfireFrames);
+                Client.Game.GetScene<GameScene>().AddSoftLight(posX + 22, posY + 19, 132, 0x0033, 0.9f);
+            }
             bool partial = ItemData.IsPartialHue;
 
             if (OnGround)
@@ -148,10 +178,31 @@ namespace ClassicUO.Game.GameObjects
                 hueVec.Z = 0.5f;
             }
 
+            if (OnGround && WorldDecorationGraphics.IsBucsDryDock(graphic))
+            {
+                // Draw the scenery at the dock's foreground tile, including its depth against the water.
+                posY += 44 * WorldDecorationGraphics.BucsDryDockAnchorShift;
+                depth += 2 * WorldDecorationGraphics.BucsDryDockAnchorShift;
+            }
+            else if (OnGround && WorldDecorationGraphics.IsDragonHoardGround(graphic))
+                posY += WorldDecorationGraphics.DragonHoardGroundDrawOffset;
+            else if (OnGround && WorldDecorationGraphics.IsDiabloCarpet(graphic))
+                posY += WorldDecorationGraphics.DiabloCarpetDrawOffset;
+            else if (OnGround && WorldDecorationGraphics.IsDiabloBlood(graphic))
+                posY += WorldDecorationGraphics.DiabloRitualDrawOffset;
+
             DrawStaticAnimated(batcher, graphic, posX, posY, hueVec, false, depth);
 
             return true;
         }
+
+        // Ground items can remain at their final frame between network updates.
+        // Read the flame phase from the render clock for both drawing and picking.
+        private byte CorpseFrameIndex => Amount == CampaignBossAppearance.Diablo
+            ? (byte)(CampaignBossAppearance.FirstFireFrame + Time.Ticks / 140 % CampaignBossAppearance.CorpseFireFrames)
+            : AnimIndex;
+
+        private float CorpseScale => SmallCorpse ? SkeletonAppearanceProtocol.SmallBodyScale : 1f;
 
         private bool DrawCorpse(
             UltimaBatcher2D batcher,
@@ -172,7 +223,7 @@ namespace ClassicUO.Game.GameObjects
             byte direction = (byte)((byte)Layer & 0x7F & 7);
             Client.Game.UO.Animations.GetAnimDirection(ref direction, ref IsFlipped);
 
-            byte animIndex = (byte)AnimIndex;
+            byte animIndex = CorpseFrameIndex;
             ushort graphic = GetGraphicForAnimation();
 
             Client.Game.UO.Animations.ConvertBodyIfNeeded(ref graphic, isCorpse: IsCorpse);
@@ -340,16 +391,9 @@ namespace ClassicUO.Game.GameObjects
                     return;
                 }
 
-                if (flipped)
-                {
-                    posX -= spriteInfo.UV.Width - spriteInfo.Center.X;
-                }
-                else
-                {
-                    posX -= spriteInfo.Center.X;
-                }
-
-                posY -= spriteInfo.UV.Height + spriteInfo.Center.Y;
+                float scale = owner.CorpseScale;
+                posX -= (int)Math.Round((flipped ? spriteInfo.UV.Width - spriteInfo.Center.X : spriteInfo.Center.X) * scale);
+                posY -= (int)Math.Round((spriteInfo.UV.Height + spriteInfo.Center.Y) * scale);
 
                 if (color == 0)
                 {
@@ -389,7 +433,12 @@ namespace ClassicUO.Game.GameObjects
                 }
                 else
                 {
-                    if (
+                    if (ClassLootClient.IsEmpty(owner.Serial))
+                    {
+                        color = 0x0386;
+                        ispartialhue = false;
+                    }
+                    else if (
                         ProfileManager.CurrentProfile.GridLootType > 0
                         && SelectedObject.CorpseObject == owner
                     )
@@ -432,13 +481,13 @@ namespace ClassicUO.Game.GameObjects
                         hueVec,
                         0f,
                         Vector2.Zero,
-                        1f,
+                        scale,
                         flipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
                         depth + 1f + (i * tiles)
                     //depth + (i * tiles) + (owner.PriorityZ * 0.001f)
                     );
 
-                    pos.Y += rect.Height;
+                    pos.Y += rect.Height * scale;
                     rect.Y += rect.Height;
                     rect.Height = remains; // Math.Min(value, remains);
                     remains -= rect.Height;
@@ -448,6 +497,16 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
+            if (Graphic is 0x027E or WorldDecorationGraphics.MausoleumAltarBlocker && IsMausoleumScenery) return false;
+            if (OnGround && IsDiabloChamberScenery && Graphic != 0x051E
+                && !WorldDecorationGraphics.IsDiabloCaveFloor(World.MapIndex, X, Y, Graphic))
+                return false;
+
+            if (OnGround && (Graphic == WorldDecorationGraphics.DragonHoard || WorldDecorationGraphics.IsDragonHoardGround(Graphic)
+                || WorldDecorationGraphics.IsDiabloFloorArt(Graphic) || Graphic == WorldDecorationGraphics.DiabloLavaBarrier
+                || WorldDecorationGraphics.IsBucsDryDock(Graphic)))
+                return false;
+
             if (!IsCorpse)
             {
                 if (
@@ -537,10 +596,16 @@ namespace ClassicUO.Game.GameObjects
                 Point position = RealScreenPosition;
                 position.X += 22;
                 position.Y += 22;
+                if (SmallCorpse)
+                {
+                    position.X += (int)Offset.X;
+                    position.Y += (int)(Offset.Y + Offset.Z) - 3;
+                }
+                float scale = CorpseScale;
 
                 byte direction = (byte)((byte)Layer & 0x7F & 7);
                 animations.GetAnimDirection(ref direction, ref IsFlipped);
-                byte animIndex = AnimIndex;
+                byte animIndex = CorpseFrameIndex;
                 bool ishuman =
                     MathHelper.InRange(Amount, 0x0190, 0x0193)
                     || MathHelper.InRange(Amount, 0x00B7, 0x00BA)
@@ -635,14 +700,14 @@ namespace ClassicUO.Game.GameObjects
 
                     if (spriteInfo.Texture != null)
                     {
-                        int x =
-                            position.X
-                            - (
-                                IsFlipped
-                                    ? spriteInfo.UV.Width - spriteInfo.Center.X
-                                    : spriteInfo.Center.X
-                            );
-                        int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
+                        int x = position.X - (int)Math.Round((IsFlipped ? spriteInfo.UV.Width - spriteInfo.Center.X : spriteInfo.Center.X) * scale);
+                        int y = position.Y - (int)Math.Round((spriteInfo.UV.Height + spriteInfo.Center.Y) * scale);
+                        ClassCombatClient.ConsiderCorpseFallback(this,
+                            new Rectangle(x, y, (int)Math.Ceiling(spriteInfo.UV.Width * scale),
+                                (int)Math.Ceiling(spriteInfo.UV.Height * scale)));
+                        var mouse = SelectedObject.TranslatedMousePositionByViewport;
+                        int pixelX = (int)Math.Floor((mouse.X - x) / scale);
+                        int pixelY = (int)Math.Floor((mouse.Y - y) / scale);
 
                         if (
                             animations.PixelCheck(
@@ -651,12 +716,8 @@ namespace ClassicUO.Game.GameObjects
                                 direction,
                                 isUOP,
                                 animIndex,
-                                IsFlipped
-                                    ? x
-                                        + spriteInfo.UV.Width
-                                        - SelectedObject.TranslatedMousePositionByViewport.X
-                                    : SelectedObject.TranslatedMousePositionByViewport.X - x,
-                                SelectedObject.TranslatedMousePositionByViewport.Y - y
+                                IsFlipped ? spriteInfo.UV.Width - (SmallCorpse ? 1 : 0) - pixelX : pixelX,
+                                pixelY
                             )
                         )
                         {

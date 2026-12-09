@@ -12,7 +12,6 @@ namespace ClassicUO.Renderer
         private RenderTarget2D _worldRenderTarget;
 
         private Rectangle _gameWindowOnScreen;
-        private Rectangle _gameWindowAfterDPI;
         private Rectangle _gameWorldSceneOnScreen;
         private Rectangle _gameWorldSceneAfterDPI;
 
@@ -21,6 +20,7 @@ namespace ClassicUO.Renderer
 
         private Texture2D _background;
         private SamplerState _defaultSamplerState;
+        private SamplerState _uiSamplerState;
 
         public RenderTarget2D UiRenderTarget { get => _uiRenderTarget; }
         public RenderTarget2D LightRenderTarget { get => _lightRenderTarget; }
@@ -32,14 +32,16 @@ namespace ClassicUO.Renderer
             _lightsHue = lightsHue;
         }
 
-        public void EnsureSizes(GraphicsDevice graphicsDevice, Rectangle gameWindowOnScreen, Rectangle gameWorldSceneAfterDPI, float dpiScale)
+        public void EnsureSizes(GraphicsDevice graphicsDevice, Rectangle gameWindowOnScreen, Rectangle gameWorldSceneAfterDPI,
+            float dpiScale, Point? uiSizeOverride = null)
         {
             _gameWindowOnScreen = gameWindowOnScreen;
-            _gameWindowAfterDPI = ScaleRectangle(gameWindowOnScreen, dpiScale);
             _gameWorldSceneOnScreen = ScaleRectangle(gameWorldSceneAfterDPI, 1/dpiScale);
             _gameWorldSceneAfterDPI = gameWorldSceneAfterDPI;
 
-            EnsureSize(graphicsDevice, ref _uiRenderTarget, _gameWindowAfterDPI.Width, _gameWindowAfterDPI.Height);
+            Point uiSize = uiSizeOverride ?? new Point((int)(gameWindowOnScreen.Width / dpiScale),
+                (int)(gameWindowOnScreen.Height / dpiScale));
+            EnsureSize(graphicsDevice, ref _uiRenderTarget, uiSize.X, uiSize.Y);
             EnsureSize(graphicsDevice, ref _lightRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
             EnsureSize(graphicsDevice, ref _worldRenderTarget, _gameWorldSceneAfterDPI.Width, _gameWorldSceneAfterDPI.Height);
 
@@ -53,6 +55,12 @@ namespace ClassicUO.Renderer
                 // Use LinearClamp for non-integer DPI scaling for smoother results
                 _defaultSamplerState = SamplerState.LinearClamp;
             }
+
+            _uiSamplerState = uiSizeOverride == null
+                ? _defaultSamplerState
+                : gameWindowOnScreen.Width % uiSize.X == 0 && gameWindowOnScreen.Height % uiSize.Y == 0
+                    ? SamplerState.PointClamp
+                    : SamplerState.LinearClamp;
         }
 
         private static Rectangle ScaleRectangle(Rectangle gameWindowOnScreen, float dpiScale) => new(
@@ -134,7 +142,7 @@ namespace ClassicUO.Renderer
 
             batcher.SetBlendState(null);
 
-            // Draw UI at original window size (render target is DPI-scaled but destination is not)
+            batcher.SetSampler(_uiSamplerState);
             batcher.Draw(
                 UiRenderTarget,
                 _gameWindowOnScreen,

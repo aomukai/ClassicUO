@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Diagnostics;
+using ClassicUO.Utility.Logging;
 using System.Collections.Generic;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
@@ -8,6 +10,7 @@ using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Assets;
 using Microsoft.Xna.Framework;
+using Sanctuary;
 using MathHelper = ClassicUO.Utility.MathHelper;
 
 namespace ClassicUO.Game
@@ -15,14 +18,22 @@ namespace ClassicUO.Game
     internal sealed class Pathfinder
     {
         private const int PATHFINDER_MAX_NODES = 10000;
+        private const int RESPONSIVE_MAX_NODES = 256;
+        private const int RESPONSIVE_BUDGET_MS = 4;
+        private const int DIRECT_PATH_MAX_STEPS = 32;
         private int _goalNode;
         private bool _goalFound;
         private int _activeOpenNodes, _activeCloseNodes, _pathfindDistance;
+        private int _openHighWater, _closedHighWater, _destinationZ;
+        private bool _responsive, _directOnly;
+        private sbyte _startZ;
+        private readonly PathNode[] _directPath = new PathNode[DIRECT_PATH_MAX_STEPS + 1];
         private readonly PathNode[] _openList = new PathNode[PATHFINDER_MAX_NODES];
         private readonly PathNode[] _closedList = new PathNode[PATHFINDER_MAX_NODES];
         private readonly PathNode[] _path = new PathNode[PATHFINDER_MAX_NODES];
         private int _pointIndex, _pathSize;
         private bool _run;
+        private bool _forceWalk;
         private static readonly int[] _offsetX =
         {
             0, 1, 1, 1, 0, -1, -1, -1, 0, 1
@@ -139,7 +150,8 @@ namespace ClassicUO.Game
                         {
                             case Mobile mobile:
                             {
-                                if (!ignoreGameCharacters && !mobile.IsDead && !mobile.IgnoreCharacters)
+                                if (!RavenAppearance.IsFlock(mobile.Graphic) && !mobile.IsDead && !mobile.IgnoreCharacters && !ClassCombatClient.Ally(mobile)
+                                    && (!ignoreGameCharacters || ClassCombatClient.Enabled && !_world.Player.IsDead))
                                 {
                                     list.Add
                                     (
@@ -641,7 +653,7 @@ namespace ClassicUO.Game
 
         private bool DoesNotExistOnOpenList(int x, int y, int z)
         {
-            for (int i = 0; i < PATHFINDER_MAX_NODES; i++)
+            for (int i = 0; i < _openHighWater; i++)
             {
                 PathNode node = _openList[i];
 
@@ -656,7 +668,7 @@ namespace ClassicUO.Game
 
         private bool DoesNotExistOnClosedList(int x, int y, int z)
         {
-            for (int i = 0; i < PATHFINDER_MAX_NODES; i++)
+            for (int i = 0; i < _closedHighWater; i++)
             {
                 PathNode node = _closedList[i];
 
@@ -692,6 +704,7 @@ namespace ClassicUO.Game
 
                             if (!node.Used)
                             {
+                                _openHighWater = Math.Max(_openHighWater, i + 1);
                                 node.Used = true;
                                 node.Direction = direction;
                                 node.X = x;
@@ -703,7 +716,9 @@ namespace ClassicUO.Game
                                 node.Cost = node.DistFromGoalCost + node.DistFromStartCost;
                                 node.Parent = parent;
 
-                                if (MathHelper.GetDistance(_endPoint, p) <= _pathfindDistance)
+                                if (MathHelper.GetDistance(_endPoint, p) <= _pathfindDistance
+                                    && (!_responsive || Math.Abs(z - _destinationZ) < 16)
+                                    && (!ClassCombatClient.Enabled || !ClassCombatClient.Occupied(_world, x, y, z)))
                                 {
                                     _goalFound = true;
                                     _goalNode = i;
@@ -717,7 +732,7 @@ namespace ClassicUO.Game
                     }
                     else
                     {
-                        for (int i = 0; i < PATHFINDER_MAX_NODES; i++)
+                        for (int i = 0; i < _openHighWater; i++)
                         {
                             PathNode node = _openList[i];
 
@@ -755,6 +770,7 @@ namespace ClassicUO.Game
 
                     if (!node.Used)
                     {
+                        _closedHighWater = Math.Max(_closedHighWater, i + 1);
                         node.Used = true;
                         node.DistFromGoalCost = parent.DistFromGoalCost;
                         node.DistFromStartCost = parent.DistFromStartCost;
@@ -833,7 +849,7 @@ namespace ClassicUO.Game
             int cheapestCost = 9999999;
             int cheapestNode = -1;
 
-            for (int i = 0; i < PATHFINDER_MAX_NODES; i++)
+            for (int i = 0; i < _openHighWater; i++)
             {
                 if (_openList[i].Used)
                 {
@@ -865,14 +881,14 @@ namespace ClassicUO.Game
             return result;
         }
 
-        private bool FindPath(int maxNodes)
+        private bool FindPath(int maxNodes, bool responsive, long started)
         {
             int curNode = 0;
-
+            _closedHighWater = 1;
             _closedList[0].Used = true;
             _closedList[0].X = _startPoint.X;
             _closedList[0].Y = _startPoint.Y;
-            _closedList[0].Z = _world.Player.Z;
+            _closedList[0].Z = _startZ;
             _closedList[0].Parent = null;
             _closedList[0].DistFromGoalCost = GetGoalDistCost(_startPoint, 0);
             _closedList[0].Cost = _closedList[0].DistFromGoalCost;
@@ -888,53 +904,116 @@ namespace ClassicUO.Game
 
                 if (_goalFound)
                 {
-                    int totalNodes = 0;
-                    PathNode goalNode = _openList[_goalNode];
-
-                    while (goalNode.Parent != null && goalNode != goalNode.Parent)
-                    {
-                        goalNode = goalNode.Parent;
-                        totalNodes++;
-                    }
-
-                    totalNodes++;
-                    _pathSize = totalNodes;
-                    goalNode = _openList[_goalNode];
-
-                    while (totalNodes != 0)
-                    {
-                        totalNodes--;
-                        _path[totalNodes] = goalNode;
-                        goalNode = goalNode.Parent;
-                    }
-
-                    break;
+                    return BuildPath(_openList[_goalNode]);
                 }
 
                 curNode = FindCheapestNode();
 
                 if (curNode == -1)
                 {
-                    return false;
+                    return ClassCombatClient.Enabled && BuildPartialPath();
                 }
 
                 if (_activeCloseNodes >= maxNodes)
                 {
-                    return false;
+                    return responsive && BuildPartialPath();
+                }
+                if (responsive && (_activeCloseNodes >= RESPONSIVE_MAX_NODES || Stopwatch.GetElapsedTime(started).TotalMilliseconds >= RESPONSIVE_BUDGET_MS))
+                {
+                    return BuildPartialPath();
                 }
             }
 
             return true;
         }
 
-        public bool WalkTo(int x, int y, int z, int distance)
+        private bool BuildPath(PathNode goal)
+        {
+            int count = 0;
+            for (var node = goal; node != null; node = node.Parent)
+            {
+                if (++count > PATHFINDER_MAX_NODES)
+                {
+                    return false;
+                }
+            }
+            if (count <= 1)
+            {
+                return false;
+            }
+            _pathSize = count;
+            while (goal != null)
+            {
+                _path[--count] = goal;
+                goal = goal.Parent;
+            }
+            return true;
+        }
+
+        private bool BuildPartialPath()
+        {
+            PathNode best = null;
+            for (int i = 0; i < _openHighWater; i++)
+            {
+                Consider(_openList[i]);
+            }
+            for (int i = 0; i < _closedHighWater; i++)
+            {
+                Consider(_closedList[i]);
+            }
+            return best != null && BuildPath(best);
+
+            void Consider(PathNode node)
+            {
+                if (!node.Used || node.Parent == null || (node.DistFromGoalCost >= GetGoalDistCost(_startPoint, 0)
+                        && !ClassCombatClient.MovementOnly)
+                    || ClassCombatClient.Enabled && ClassCombatClient.Occupied(_world, node.X, node.Y, node.Z))
+                {
+                    return;
+                }
+                if (best == null || node.DistFromGoalCost < best.DistFromGoalCost
+                    || node.DistFromGoalCost == best.DistFromGoalCost && node.Cost < best.Cost)
+                {
+                    best = node;
+                }
+            }
+        }
+
+        private static readonly bool TraceMovement = Environment.GetEnvironmentVariable("SANCTUARY_TRACE_MOVEMENT") == "1";
+
+        public bool WalkTo(int x, int y, int z, int distance, bool responsive = false, bool forceWalk = false)
+        {
+            long started = TraceMovement ? Stopwatch.GetTimestamp() : 0;
+            bool result = WalkToCore(x, y, z, distance, responsive, forceWalk);
+            if (TraceMovement)
+            {
+                Log.Trace($"Movement path: ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F2} nodes={_activeCloseNodes} result={result} responsive={responsive} from={_startPoint.X},{_startPoint.Y},{_startZ} to={x},{y},{z} points={_pathSize}");
+            }
+            return result;
+        }
+
+        private bool WalkToCore(int x, int y, int z, int distance, bool responsive, bool forceWalk)
         {
             if (_world.Player == null /*|| World.Player.Stamina == 0*/ || _world.Player.IsParalyzed)
             {
                 return false;
             }
 
-            if (distance == 0 && IsBlocked(x, y, z))
+            if (responsive)
+            {
+                _world.Player.GetEndPosition(out int endX, out int endY, out sbyte endZ, out _);
+                if (Math.Max(Math.Abs(endX - x), Math.Abs(endY - y)) <= distance && Math.Abs(endZ - z) < 16
+                    && (!ClassCombatClient.Enabled || !ClassCombatClient.Occupied(_world, endX, endY, endZ)))
+                {
+                    StopAutoWalk();
+                    _startPoint = new Point(endX, endY);
+                    _startZ = endZ;
+                    _activeCloseNodes = 0;
+                    return true;
+                }
+            }
+
+            if (distance == 0 && (IsBlocked(x, y, z) || ClassCombatClient.Enabled && ClassCombatClient.Occupied(_world, x, y, z)))
             {
                 // Don't do time-consuming computations and freeze the client if the final field is not reachable
                 // instead we should just move to a field beside it
@@ -964,25 +1043,32 @@ namespace ClassicUO.Game
 
             int playerX = _world.Player.X;
             int playerY = _world.Player.Y;
-            //sbyte playerZ = 0;
-            //Direction playerDir = Direction.None;
-
-            //World.Player.GetEndPosition(ref playerX, ref playerY, ref playerZ, ref playerDir);
+            _startZ = _world.Player.Z;
+            if (responsive)
+            {
+                // Committed steps cannot be cancelled by a new route.
+                _world.Player.GetEndPosition(out playerX, out playerY, out _startZ, out _);
+            }
             _startPoint.X = playerX;
             _startPoint.Y = playerY;
             _endPoint.X = x;
             _endPoint.Y = y;
+            _destinationZ = z;
             _goalNode = 0;
             _goalFound = false;
             _activeOpenNodes = 0;
             _activeCloseNodes = 0;
+            _openHighWater = _closedHighWater = 0;
             _pathfindDistance = distance;
             _pathSize = 0;
             PathindingCanBeCancelled = true;
             StopAutoWalk();
+            _responsive = responsive;
+            _forceWalk = forceWalk;
             AutoWalking = true;
 
-            if (FindPath(PATHFINDER_MAX_NODES))
+            long started = responsive ? Stopwatch.GetTimestamp() : 0;
+            if ((responsive && TryDirectPath(started)) || FindPath(PATHFINDER_MAX_NODES, responsive, started))
             {
                 _pointIndex = 1;
                 ProcessAutoWalk();
@@ -995,6 +1081,94 @@ namespace ClassicUO.Game
             return _pathSize != 0;
         }
 
+        public void WalkDirectTo(int x, int y, int z)
+        {
+            StopAutoWalk();
+            if (_world.Player == null || _world.Player.IsParalyzed)
+                return;
+
+            _world.Player.GetEndPosition(out int startX, out int startY, out _startZ, out _);
+            _startPoint = new Point(startX, startY);
+            _endPoint = new Point(x, y);
+            _destinationZ = z;
+            _pathfindDistance = 0;
+            _directOnly = true;
+            if (!TryDirectPath(0))
+                return;
+
+            _responsive = true;
+            _forceWalk = Math.Max(Math.Abs(x - startX), Math.Abs(y - startY)) == 1;
+            _pointIndex = 1;
+            PathindingCanBeCancelled = true;
+            AutoWalking = true;
+            ProcessAutoWalk();
+        }
+
+        private bool TryDirectPath(long started)
+        {
+            int dx = _endPoint.X - _startPoint.X;
+            int dy = _endPoint.Y - _startPoint.Y;
+            int length = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            if (length == 0 || !_directOnly && length >= _directPath.Length)
+                return false;
+
+            int steps = Math.Min(length, _directPath.Length - 1);
+
+            // Distribute the two nearest legal step directions along the line.
+            // Every edge still passes the native height and corner checks.
+            int x = _startPoint.X, y = _startPoint.Y;
+            sbyte z = _startZ;
+            for (int i = 0; i <= steps; i++)
+            {
+                int direction = 0;
+                if (i > 0)
+                {
+                    int nextX = _startPoint.X + Math.Sign(dx) * ((Math.Abs(dx) * i + length / 2) / length);
+                    int nextY = _startPoint.Y + Math.Sign(dy) * ((Math.Abs(dy) * i + length / 2) / length);
+                    while (_offsetX[direction] != nextX - x || _offsetY[direction] != nextY - y)
+                    {
+                        direction++;
+                    }
+                    Direction want = (Direction)direction;
+                    Direction actual = want;
+                    if (!CanWalk(ref actual, ref x, ref y, ref z) || actual != want || x != nextX || y != nextY
+                        || _directOnly && ClassCombatClient.Occupied(_world, x, y, z))
+                    {
+                        return _directOnly && FinishDirectPath(i);
+                    }
+                }
+
+                var node = _directPath[i] ??= new PathNode();
+                node.X = x;
+                node.Y = y;
+                node.Z = z;
+                node.Direction = direction;
+                _path[i] = node;
+
+                if (i > 0 && MathHelper.GetDistance(_endPoint, new Point(x, y)) <= _pathfindDistance && Math.Abs(z - _destinationZ) < 16
+                    && (!ClassCombatClient.Enabled || !ClassCombatClient.Occupied(_world, x, y, z)))
+                {
+                    _pathSize = i + 1;
+                    _goalFound = true;
+                    return true;
+                }
+                if (!_directOnly && Stopwatch.GetElapsedTime(started).TotalMilliseconds >= RESPONSIVE_BUDGET_MS)
+                    return false;
+            }
+            return _directOnly && FinishDirectPath(steps + 1);
+        }
+
+        private bool FinishDirectPath(int size)
+        {
+            // A forced route ends at its last legal step, even if the goal is blocked.
+            if (size < 2)
+                return false;
+
+            _pathSize = size;
+            _goalFound = true;
+            return true;
+        }
+
         private bool IsBlocked(int x, int y, int z)
         {
             sbyte tempZ = (sbyte)z;
@@ -1004,11 +1178,18 @@ namespace ClassicUO.Game
 
         public void ProcessAutoWalk()
         {
-            if (AutoWalking && _world.InGame && _world.Player.Walker.StepsCount < Constants.MAX_STEP_COUNT && _world.Player.Walker.LastStepRequestTime <= Time.Ticks)
+            if (AutoWalking && _world.InGame && (!_directOnly || !ClassCombatClient.Recovering)
+                && _world.Player.Walker.StepsCount < Constants.MAX_STEP_COUNT && _world.Player.Walker.LastStepRequestTime <= Time.Ticks)
             {
                 if (_pointIndex >= 0 && _pointIndex < _pathSize)
                 {
                     PathNode p = _path[_pointIndex];
+
+                    if (_responsive)
+                    {
+                        ProcessResponsiveStep(p);
+                        return;
+                    }
 
                     _world.Player.GetEndPosition(out int x, out int y, out sbyte z, out Direction dir);
 
@@ -1022,6 +1203,11 @@ namespace ClassicUO.Game
                         StopAutoWalk();
                     }
                 }
+                else if (_responsive && !_goalFound
+                    && MathHelper.GetDistance(_endPoint, new Point(_world.Player.X, _world.Player.Y)) > _pathfindDistance)
+                {
+                    WalkTo(_endPoint.X, _endPoint.Y, _destinationZ, _pathfindDistance, responsive: true, forceWalk: _forceWalk);
+                }
                 else
                 {
                     StopAutoWalk();
@@ -1029,10 +1215,77 @@ namespace ClassicUO.Game
             }
         }
 
+        private void ProcessResponsiveStep(PathNode node)
+        {
+            var player = _world.Player;
+            player.GetEndPosition(out int x, out int y, out sbyte z, out Direction direction);
+            if (Math.Abs(node.X - x) > 1 || Math.Abs(node.Y - y) > 1 || node.X == x && node.Y == y)
+            {
+                if (TraceMovement)
+                {
+                    Log.Trace($"Movement route stopped: non-adjacent node from={x},{y} to={node.X},{node.Y}");
+                }
+                StopAutoWalk();
+                return;
+            }
+
+            // A cheaper A* parent can change a node's incoming direction.
+            int next = 0;
+            while (_offsetX[next] != node.X - x || _offsetY[next] != node.Y - y)
+            {
+                next++;
+            }
+            Direction pathDirection = (Direction)next;
+            if (_directOnly)
+            {
+                Direction actual = pathDirection;
+                int stepX = x, stepY = y;
+                if (!CanWalk(ref actual, ref stepX, ref stepY, ref z) || actual != pathDirection
+                    || ClassCombatClient.Occupied(_world, stepX, stepY, z))
+                {
+                    StopAutoWalk();
+                    return;
+                }
+            }
+
+            bool turning = (direction & Direction.Mask) != pathDirection;
+            if (!player.Walk(pathDirection, _run, _forceWalk))
+            {
+                StopAutoWalk();
+                return;
+            }
+
+            player.GetEndPosition(out int nextX, out int nextY, out sbyte nextZ, out Direction nextDirection);
+            if (turning && nextX == x && nextY == y && (nextDirection & Direction.Mask) == pathDirection
+                && player.Walker.UnacceptedPacketsCount < 3 && player.Walker.StepsCount < Constants.MAX_STEP_COUNT)
+            {
+                // A protocol turn costs no movement time. Pair only one turn and
+                // one step, after the preceding step's normal request deadline.
+                player.Walker.LastStepRequestTime = Time.Ticks;
+                if (!player.Walk(pathDirection, _run, _forceWalk))
+                {
+                    StopAutoWalk();
+                    return;
+                }
+                player.GetEndPosition(out nextX, out nextY, out nextZ, out _);
+            }
+
+            if (nextX == node.X && nextY == node.Y && nextZ == node.Z)
+            {
+                _pointIndex++;
+            }
+            else if (nextX != x || nextY != y)
+            {
+                StopAutoWalk();
+            }
+        }
+
         public void StopAutoWalk()
         {
             AutoWalking = false;
+            _responsive = _directOnly = false;
             _run = false;
+            _forceWalk = false;
             _pathSize = 0;
         }
 

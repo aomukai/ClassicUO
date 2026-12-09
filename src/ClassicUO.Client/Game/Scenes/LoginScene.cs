@@ -39,6 +39,8 @@ namespace ClassicUO.Game.Scenes
 
     internal sealed class LoginScene : Scene
     {
+        private const int LayoutWidth = 640, LayoutHeight = 480;
+        private LoginBackground _background;
         private Gump _currentGump;
         private LoginSteps _lastLoginStep;
         private uint _pingTime;
@@ -67,36 +69,58 @@ namespace ClassicUO.Game.Scenes
         {
             base.Load();
 
-            Client.Game.Window.AllowUserResizing = false;
-
             _autoLogin = Settings.GlobalSettings.AutoLogin;
 
-            UIManager.Add(new LoginBackground(_world));
-            UIManager.Add(_currentGump = new LoginGump(_world, this));
+            UIManager.Add(_background = new LoginBackground(_world));
 
             Client.Game.Audio.PlayMusic(Client.Game.Audio.LoginMusicIndex, false, true);
 
-            if (CanAutologin && CurrentLoginStep != LoginSteps.Main || CUOEnviroment.SkipLoginScreen)
+            bool skipLoginScreen = CUOEnviroment.SkipLoginScreen;
+            CUOEnviroment.SkipLoginScreen = false;
+
+            if ((CanAutologin && CurrentLoginStep != LoginSteps.Main || skipLoginScreen || CUOEnviroment.LauncherLogin)
+                && !string.IsNullOrEmpty(Settings.GlobalSettings.Username))
             {
-                if (!string.IsNullOrEmpty(Settings.GlobalSettings.Username))
-                {
-                    // disable if it's the 2nd attempt
-                    CUOEnviroment.SkipLoginScreen = false;
-                    Connect(Settings.GlobalSettings.Username, Crypter.Decrypt(Settings.GlobalSettings.Password));
-                }
+                Connect(Settings.GlobalSettings.Username, Crypter.Decrypt(Settings.GlobalSettings.Password));
             }
 
-            if (Client.Game.IsWindowMaximized())
+            if (ReturnConnectionFailureToLauncher())
             {
-                Client.Game.RestoreWindow();
+                return;
             }
 
-            int width = Client.Game.ScaleWithDpi(640);
-            int height = Client.Game.ScaleWithDpi(480);
+            _lastLoginStep = CurrentLoginStep;
+            UIManager.Add(_currentGump = GetGumpForStep());
+
+            int width = Client.Game.ScaleWithDpi(LayoutWidth);
+            int height = Client.Game.ScaleWithDpi(LayoutHeight);
             SDL.SDL_SetWindowMinimumSize(Client.Game.Window.Handle, width, height);
-            Client.Game.SetWindowSize(width, height);
+            if (!Client.Game.IsWindowMaximized())
+                Client.Game.SetWindowSize(width, height);
+            FitWindow();
         }
 
+        internal void FitWindow()
+        {
+            var bounds = Client.Game.ClientBounds;
+            int x = Math.Max(0, (bounds.Width - LayoutWidth) / 2);
+            int y = Math.Max(0, (bounds.Height - LayoutHeight) / 2);
+            _background.X = x;
+            _background.Y = y;
+            _currentGump.X = x;
+            _currentGump.Y = y;
+        }
+
+        internal static Point GetUiSize(int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return new Point(LayoutWidth, LayoutHeight);
+
+            // Fit the 4:3 layout to the limiting axis. The remaining UI area holds the margins.
+            return width * LayoutHeight >= height * LayoutWidth
+                ? new Point(width * LayoutHeight / height, LayoutHeight)
+                : new Point(LayoutWidth, height * LayoutWidth / width);
+        }
 
         public override void Unload()
         {
@@ -108,7 +132,7 @@ namespace ClassicUO.Game.Scenes
             Client.Game.Audio?.StopMusic();
             Client.Game.Audio?.StopSounds();
 
-            UIManager.GetGump<LoginBackground>()?.Dispose();
+            _background?.Dispose();
 
             _currentGump?.Dispose();
 
@@ -124,14 +148,21 @@ namespace ClassicUO.Game.Scenes
         {
             base.Update();
 
+            if (ReturnConnectionFailureToLauncher())
+            {
+                return;
+            }
+
             if (_lastLoginStep != CurrentLoginStep)
             {
+                Log.Trace($"Login step: {CurrentLoginStep}");
                 Client.Game.UO.GameCursor.IsLoading = false;
 
                 // this trick avoid the flickering
                 Gump g = _currentGump;
                 UIManager.Add(_currentGump = GetGumpForStep());
                 g.Dispose();
+                FitWindow();
 
                 _lastLoginStep = CurrentLoginStep;
             }
@@ -174,6 +205,20 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
+        private bool ReturnConnectionFailureToLauncher()
+        {
+            if (!CUOEnviroment.LauncherLogin || CurrentLoginStep != LoginSteps.PopUpMessage)
+            {
+                return false;
+            }
+
+            string message = string.IsNullOrWhiteSpace(PopupMessage) ? "Could not connect to the game server."
+                : PopupMessage.ReplaceLineEndings(" ").Trim();
+            Log.Warn($"Sanctuary connection failed: {message}");
+            Client.Game.Exit();
+            return true;
+        }
+
         private Gump GetGumpForStep()
         {
             foreach (Item item in _world.Items.Values)
@@ -193,6 +238,12 @@ namespace ClassicUO.Game.Scenes
             {
                 case LoginSteps.Main:
                     PopupMessage = null;
+
+                    if (CUOEnviroment.LauncherLogin)
+                    {
+                        return new LoadingGump(_world, "Use the Sanctuary launcher to connect again.", LoginButtons.OK,
+                                               _ => Client.Game.Exit());
+                    }
 
                     return new LoginGump(_world,this);
 
@@ -401,7 +452,7 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        public void CreateCharacter(PlayerMobile character, int cityIndex, byte profession)
+        public void CreateCharacter(PlayerMobile character, int cityIndex, byte profession, ushort template)
         {
             int i = 0;
 
@@ -420,7 +471,8 @@ namespace ClassicUO.Game.Scenes
                                                   NetClient.Socket.LocalIP,
                                                   ServerIndex,
                                                   (uint)i,
-                                                  profession);
+                                                  profession,
+                                                  template);
 
             CurrentLoginStep = LoginSteps.CharacterCreationDone;
         }
@@ -561,14 +613,21 @@ namespace ClassicUO.Game.Scenes
 
             CurrentLoginStep = LoginSteps.ServerSelection;
 
-            if (CanAutologin)
+            if (CUOEnviroment.LauncherLogin)
             {
-                if (Servers.Length != 0)
+                if (Servers.Length == 0)
                 {
-                    int index = GetServerIndexFromSettings();
-
-                    SelectServer((byte)Servers[index].Index);
+                    PopupMessage = "This address did not return any game servers.";
+                    CurrentLoginStep = LoginSteps.PopUpMessage;
+                    return;
                 }
+
+                int index = GetServerIndexByName(Settings.GlobalSettings.LastServerName);
+                SelectServer((byte)Servers[Math.Max(index, 0)].Index);
+            }
+            else if (CanAutologin && Servers.Length != 0)
+            {
+                SelectServer((byte)Servers[GetServerIndexFromSettings()].Index);
             }
         }
 

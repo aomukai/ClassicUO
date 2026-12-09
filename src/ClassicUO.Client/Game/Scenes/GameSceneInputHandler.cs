@@ -14,6 +14,7 @@ using ClassicUO.Resources;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
 using SDL3;
+using Sanctuary;
 using MathHelper = ClassicUO.Utility.MathHelper;
 
 namespace ClassicUO.Game.Scenes
@@ -26,7 +27,7 @@ namespace ClassicUO.Game.Scenes
         private bool _followingMode;
         private uint _followingTarget;
         private uint _holdMouse2secOverItemTime;
-        private bool _isMouseLeftDown;
+        private bool _isMouseLeftDown, _forceMoveClick;
         private bool _isSelectionActive;
         private Direction _lastBoatDirection;
         private bool _requestedWarMode;
@@ -38,6 +39,11 @@ namespace ClassicUO.Game.Scenes
 
         private bool MoveCharacterByMouseInput()
         {
+            if (ClassCombatClient.Enabled)
+            {
+                _rightMousePressed = _continueRunning = false;
+                return false;
+            }
             if ((_rightMousePressed || _continueRunning) && _world.InGame) // && !Pathfinder.AutoWalking)
             {
                 if (_world.Player.Pathfinder.AutoWalking)
@@ -208,7 +214,11 @@ namespace ClassicUO.Game.Scenes
 
                         BaseHealthBarGump hbgc;
 
-                        if (useCHB)
+                        if (SanctuaryAvatarHealthGump.UsesPortrait(_world, mobile))
+                        {
+                            hbgc = new SanctuaryAvatarHealthGump(_world, mobile);
+                        }
+                        else if (useCHB)
                         {
                             hbgc = new HealthBarGumpCustom(_world, mobile);
                         }
@@ -324,6 +334,8 @@ namespace ClassicUO.Game.Scenes
 
         private bool OnLeftMouseDown()
         {
+            TalentClickAreas.TraceMouse("down");
+            _forceMoveClick = false;
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -335,6 +347,18 @@ namespace ClassicUO.Game.Scenes
             if (!UIManager.IsMouseOverWorld)
             {
                 return false;
+            }
+
+            if (TryForceMove())
+                return true;
+
+            if (DirectInteractionTarget() == null
+                && (ClassCombatClient.BeginAttackHold(_world) || ClassCombatClient.BeginGroundHold(_world, allowDoor: true)))
+            {
+                _isMouseLeftDown = _isSelectionActive = false;
+                SelectedObject.LastLeftDownObject = null;
+                StopFollowing();
+                return true;
             }
 
             if (_world.CustomHouseManager != null)
@@ -361,7 +385,7 @@ namespace ClassicUO.Game.Scenes
             {
                 SelectedObject.LastLeftDownObject = SelectedObject.Object;
 
-                if (ProfileManager.CurrentProfile.EnableDragSelect && DragSelectModifierActive())
+                if (!ClassCombatClient.Enabled && ProfileManager.CurrentProfile.EnableDragSelect && DragSelectModifierActive())
                 {
                     if (CanDragSelectOnObject(SelectedObject.Object as GameObject))
                     {
@@ -379,8 +403,43 @@ namespace ClassicUO.Game.Scenes
             return true;
         }
 
+        private bool TryForceMove()
+        {
+            if (!ClassCombatClient.Enabled || !_world.InGame || !Client.Game.IsActive
+                || _world.CustomHouseManager != null || _world.TargetManager.IsTargeting
+                || Client.Game.UO.GameCursor.ItemHold.Enabled
+                || !Keyboard.IsKeyHeld(SanctuaryMenu.GetForceMoveKey(ProfileManager.CurrentProfile)))
+                return false;
+
+            _forceMoveClick = Mouse.CancelDoubleClick = true;
+            _isMouseLeftDown = _isSelectionActive = false;
+            _holdMouse2secOverItemTime = 0;
+            SelectedObject.LastLeftDownObject = null;
+            _world.DelayedObjectClickManager.Clear();
+            StopFollowing();
+            ClassCombatClient.Stop(_world);
+
+            if (ClassBeltClient.TryAim(_world, out var x, out var y, out var z, groundFirst: true))
+                _world.Player.Pathfinder.WalkDirectTo(x, y, z);
+
+            return true;
+        }
+
         private bool OnLeftMouseUp()
         {
+            TalentClickAreas.TraceMouse("up");
+            if (_forceMoveClick)
+            {
+                _forceMoveClick = false;
+                return true;
+            }
+
+            if (ClassCombatClient.FinishAttackHold() | ClassCombatClient.FinishGroundHold(_world))
+            {
+                _isMouseLeftDown = _isSelectionActive = false;
+                return true;
+            }
+
             if (
                 UIManager.PopupMenu != null
                 && !UIManager.PopupMenu.Bounds.Contains(Mouse.Position.X, Mouse.Position.Y)
@@ -417,6 +476,36 @@ namespace ClassicUO.Game.Scenes
             {
                 UIManager.KeyboardFocusControl = null;
                 UIManager.SystemChat.SetFocus();
+            }
+
+            if (DirectInteractionTarget() is { } target && SelectedObject.LastLeftDownObject == target
+                && !UIManager.IsDragging && Math.Abs(Mouse.LDragOffset.X) <= Constants.MIN_GUMP_DRAG_DISTANCE
+                && Math.Abs(Mouse.LDragOffset.Y) <= Constants.MIN_GUMP_DRAG_DISTANCE)
+            {
+                SelectedObject.LastLeftDownObject = null;
+                _world.DelayedObjectClickManager.Clear();
+                Mouse.LastLeftButtonClickTime = 0;
+                StopFollowing();
+                ClassCombatClient.Stop(_world);
+                if (target is Mobile)
+                    AvatarDialogueClient.Interact(target.Serial);
+                else if (target is Item fixture && ClassCombatClient.CanApproach(_world, fixture))
+                    ClassCombatClient.Approach(_world, fixture);
+                else
+                    GameActions.DoubleClick(_world, target.Serial);
+                return true;
+            }
+
+            if (ClassCombatClient.Enabled && !_world.TargetManager.IsTargeting
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled)
+            {
+                StopFollowing();
+            }
+            if (ClassCombatClient.LeftClick(_world))
+            {
+                SelectedObject.LastLeftDownObject = null;
+                _world.DelayedObjectClickManager.Clear();
+                return true;
             }
 
             if (!ProfileManager.CurrentProfile.DisableAutoMove && _rightMousePressed)
@@ -732,7 +821,9 @@ namespace ClassicUO.Game.Scenes
                                 ent.Serial,
                                 Mouse.Position.X,
                                 Mouse.Position.Y,
-                                Time.Ticks + Mouse.MOUSE_DELAY_DOUBLE_CLICK
+                                Time.Ticks + Mouse.MOUSE_DELAY_DOUBLE_CLICK,
+                                interact: ent is Mobile candidate && !Keyboard.Ctrl && !Keyboard.Shift
+                                    && AvatarDialogueClient.CanInteract(_world, candidate)
                             );
                         }
 
@@ -741,6 +832,35 @@ namespace ClassicUO.Game.Scenes
             }
 
             return true;
+        }
+
+        private Entity DirectInteractionTarget()
+        {
+            if (Keyboard.Alt || Keyboard.Ctrl || Keyboard.Shift || _world.Player.IsDead
+                || _world.TargetManager.IsTargeting || _world.CustomHouseManager != null
+                || Client.Game.UO.GameCursor.ItemHold.Enabled)
+                return null;
+
+            if (PassageAtMouse() is { } passage)
+            {
+                SelectedObject.Object = passage;
+                return passage;
+            }
+            if (SelectedObject.Object is Item fixture && ClassCombatClient.CanApproach(_world, fixture))
+                return fixture;
+            if (SelectedObject.Object is Mobile npc
+                && (npc.NotorietyFlag == NotorietyFlag.Invulnerable || AvatarDialogueClient.IsOwnCompanion(_world, npc))
+                && AvatarDialogueClient.CanInteract(_world, npc))
+                return npc;
+            if (_world.MapIndex == 1 && _world.Player.SanctuaryNpcInteraction
+                && SelectedObject.Object is Item clue
+                && (clue is { Graphic: DespiseClue.CorpseGraphic, X: DespiseClue.X, Y: DespiseClue.Y, Z: DespiseClue.Z }
+                    || (clue is { Graphic: CoveClue.CorpseGraphic, X: CoveClue.X, Y: CoveClue.Y, Z: CoveClue.Z }
+                        && (_world.Player.SanctuaryDiscoveries & StoryDiscoveries.CoveMessenger) == 0)
+                    || (clue.Graphic == HedgeMazeLayout.SparkleGraphic
+                        && ((clue.X, clue.Y, clue.Z) == HedgeMazeLayout.Entry || (clue.X, clue.Y, clue.Z) == HedgeMazeLayout.Exit))))
+                return clue;
+            return null;
         }
 
         private bool OnLeftMouseDoubleClick()
@@ -759,6 +879,44 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 return false;
+            }
+
+            if (TryForceMove())
+                return true;
+
+            if (DirectInteractionTarget() is Item fixture && ClassCombatClient.CanApproach(_world, fixture))
+            {
+                SelectedObject.LastLeftDownObject = null;
+                _world.DelayedObjectClickManager.Clear();
+                StopFollowing();
+                ClassCombatClient.Approach(_world, fixture);
+                return true;
+            }
+
+            if (SelectedObject.Object is Item { ItemData.IsDoor: true } door && ClassCombatClient.DoubleClickDoor(_world, door))
+            {
+                _isMouseLeftDown = _isSelectionActive = false;
+                SelectedObject.LastLeftDownObject = null;
+                _world.DelayedObjectClickManager.Clear();
+                StopFollowing();
+                return true;
+            }
+
+            if (ClassCombatClient.AttackGesture || ClassCombatClient.GroundGesture
+                || ClassCombatClient.BeginAttackHold(_world) || ClassCombatClient.BeginGroundHold(_world))
+            {
+                return true;
+            }
+
+            if (ClassCombatClient.Enabled && !_world.TargetManager.IsTargeting
+                && !Client.Game.UO.GameCursor.ItemHold.Enabled)
+            {
+                StopFollowing();
+            }
+            if (SelectedObject.Object is not Item { ItemData.IsDoor: true } && ClassCombatClient.LeftClick(_world))
+            {
+                _world.DelayedObjectClickManager.Clear();
+                return true;
             }
 
             BaseGameObject obj = SelectedObject.Object;
@@ -824,6 +982,13 @@ namespace ClassicUO.Game.Scenes
                 return false;
             }
 
+            if (ClassCombatClient.RightClick(_world))
+            {
+                _rightMousePressed = _continueRunning = false;
+                StopFollowing();
+                return true;
+            }
+
             _rightMousePressed = true;
             _continueRunning = false;
             StopFollowing();
@@ -841,6 +1006,7 @@ namespace ClassicUO.Game.Scenes
                 UIManager.ShowGamePopup(null);
             }
 
+            ClassCombatClient.EndRightHold();
             _rightMousePressed = false;
 
             if (_boatIsMoving)
@@ -857,6 +1023,11 @@ namespace ClassicUO.Game.Scenes
             if (!UIManager.IsMouseOverWorld)
             {
                 return false;
+            }
+
+            if (ClassCombatClient.Enabled)
+            {
+                return true;
             }
 
             if (ProfileManager.CurrentProfile.EnablePathfind && !_world.Player.Pathfinder.AutoWalking)
@@ -1027,6 +1198,9 @@ namespace ClassicUO.Game.Scenes
 
         internal override bool OnMouseDragging()
         {
+            if (_forceMoveClick && Mouse.LButtonPressed)
+                return true;
+
             if (!UIManager.IsMouseOverWorld)
             {
                 return false;
@@ -1078,7 +1252,13 @@ namespace ClassicUO.Game.Scenes
                                 StatusGumpBase.GetStatusGump()?.Dispose();
                             }
 
-                            if (ProfileManager.CurrentProfile.CustomBarsToggled)
+                            if (SanctuaryAvatarHealthGump.UsesPortrait(_world, obj))
+                            {
+                                UIManager.Add(customgump = SanctuaryAvatarHealthGump.At(_world, (Mobile)obj,
+                                    Mouse.LClickPosition.X - SanctuaryAvatarHealthGump.FrameWidth / 2,
+                                    Mouse.LClickPosition.Y - SanctuaryAvatarHealthGump.FrameHeight / 2));
+                            }
+                            else if (ProfileManager.CurrentProfile.CustomBarsToggled)
                             {
                                 Rectangle rect = new Rectangle(
                                     0,
@@ -1135,11 +1315,21 @@ namespace ClassicUO.Game.Scenes
 
             if (keycode == SDL.SDL_Keycode.SDLK_ESCAPE && _world.TargetManager.IsTargeting)
             {
-                _world.TargetManager.CancelTarget();
+                if (!e.repeat)
+                    _world.TargetManager.CancelTarget();
+                if (ClassCombatClient.Enabled)
+                    return;
             }
 
             if (UIManager.KeyboardFocusControl != UIManager.SystemChat.TextBoxControl)
             {
+                return;
+            }
+
+            if (ClassCombatClient.Enabled && keycode == SDL.SDL_Keycode.SDLK_TAB
+                && !Keyboard.Alt && !Keyboard.Ctrl)
+            {
+                ClassCombatClient.ToggleMovement();
                 return;
             }
 
@@ -1154,7 +1344,7 @@ namespace ClassicUO.Game.Scenes
 
                     break;
 
-                case SDL.SDL_Keycode.SDLK_TAB when !ProfileManager.CurrentProfile.DisableTabBtn:
+                case SDL.SDL_Keycode.SDLK_TAB when !ClassCombatClient.Enabled && !ProfileManager.CurrentProfile.DisableTabBtn:
 
                     if (ProfileManager.CurrentProfile.HoldDownKeyTab)
                     {
@@ -1249,6 +1439,32 @@ namespace ClassicUO.Game.Scenes
                 && ProfileManager.CurrentProfile.ActivateChatAfterEnter
             )
             {
+                return;
+            }
+
+            if (ClassCombatClient.Enabled && !Keyboard.Alt && !Keyboard.Ctrl && !Keyboard.Shift)
+            {
+                if (keycode == SDL.SDL_Keycode.SDLK_S && !UIManager.SystemChat.IsComposing)
+                {
+                    if (!e.repeat) { ClassSkillBindingsClient.TogglePanel(_world); }
+                    return;
+                }
+                if (keycode >= SDL.SDL_Keycode.SDLK_F1 && keycode <= SDL.SDL_Keycode.SDLK_F12)
+                {
+                    if (!e.repeat && !UIManager.SystemChat.IsComposing) { ClassSkillBindingsClient.Key(_world, (int)keycode - (int)SDL.SDL_Keycode.SDLK_F1); }
+                    return;
+                }
+            }
+
+            // Unmodified 1-4 are reserved for belt columns. Chat and other text
+            // controls have already consumed their input above; never repeat a held key.
+            if (ClassCombatClient.Enabled && !Keyboard.Alt && !Keyboard.Ctrl && !Keyboard.Shift
+                && keycode >= SDL.SDL_Keycode.SDLK_1 && keycode <= SDL.SDL_Keycode.SDLK_4)
+            {
+                if (!e.repeat)
+                {
+                    ClassBeltClient.Send(Sanctuary.BeltRequest.Use, (int)keycode - (int)SDL.SDL_Keycode.SDLK_1);
+                }
                 return;
             }
 
@@ -1364,6 +1580,9 @@ namespace ClassicUO.Game.Scenes
 
         internal override void OnKeyUp(SDL.SDL_KeyboardEvent e)
         {
+            // Release even if modifiers/chat focus changed after key-down.
+            if(((SDL.SDL_Keycode)e.key)>=SDL.SDL_Keycode.SDLK_F1&&((SDL.SDL_Keycode)e.key)<=SDL.SDL_Keycode.SDLK_F12)
+            {ClassCombatClient.EndChannel((int)((SDL.SDL_Keycode)e.key)-(int)SDL.SDL_Keycode.SDLK_F1+2);}
             if (!_world.InGame)
             {
                 return;
@@ -1496,6 +1715,7 @@ namespace ClassicUO.Game.Scenes
             if (
                 keycode == SDL.SDL_Keycode.SDLK_TAB
                 && !ProfileManager.CurrentProfile.DisableTabBtn
+                && !ClassCombatClient.Enabled
             )
             {
                 if (ProfileManager.CurrentProfile.HoldDownKeyTab)

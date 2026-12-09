@@ -8,6 +8,7 @@ namespace ClassicUO.Game.Managers
     internal sealed class DelayedObjectClickManager
     {
         private readonly World _world;
+        private bool _interact;
 
         public DelayedObjectClickManager(World world) { _world = world; }
 
@@ -29,7 +30,11 @@ namespace ClassicUO.Game.Managers
 
             Entity entity = _world.Get(Serial);
 
-            if (entity != null)
+            if (_interact && entity is Mobile mobile && AvatarDialogueClient.CanInteract(_world, mobile))
+            {
+                AvatarDialogueClient.Interact(mobile.Serial);
+            }
+            else if (entity != null)
             {
                 if (!_world.ClientFeatures.TooltipsEnabled || SerialHelper.IsItem(Serial) && ((Item) entity).IsLocked && ((Item) entity).ItemData.Weight == 255 && !((Item) entity).ItemData.IsContainer)
                 {
@@ -45,7 +50,7 @@ namespace ClassicUO.Game.Managers
             Clear();
         }
 
-        public void Set(uint serial, int x, int y, uint timer)
+        public void Set(uint serial, int x, int y, uint timer, bool interact = false)
         {
             Serial = serial;
             LastMouseX = Mouse.Position.X;
@@ -54,6 +59,7 @@ namespace ClassicUO.Game.Managers
             Y = y;
             Timer = timer;
             IsEnabled = true;
+            _interact = interact;
         }
 
         public void Clear()

@@ -44,7 +44,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             _renderedText = RenderedText.Create(
                 string.Empty,
-                entity is Mobile m ? Notoriety.GetHue(m.NotorietyFlag) : (ushort)0x0481,
+                entity is Mobile m ? Notoriety.GetHue(m.NameNotoriety) : (ushort)0x0481,
                 0xFF,
                 true,
                 FontStyle.BlackBorder,
@@ -183,7 +183,7 @@ namespace ClassicUO.Game.UI.Gumps
                 _background = new AlphaBlendControl(.7f)
                 {
                     WantUpdateSize = false,
-                    Hue = entity is Mobile m ? Notoriety.GetHue(m.NotorietyFlag) : (ushort)0x0481
+                    Hue = entity is Mobile m ? Notoriety.GetHue(m.NameNotoriety) : (ushort)0x0481
                 }
             );
         }
@@ -232,7 +232,13 @@ namespace ClassicUO.Game.UI.Gumps
                     StatusGumpBase.GetStatusGump()?.Dispose();
                 }
 
-                if (ProfileManager.CurrentProfile.CustomBarsToggled)
+                if (SanctuaryAvatarHealthGump.UsesPortrait(World, entity))
+                {
+                    UIManager.Add(gump = SanctuaryAvatarHealthGump.At(World, (Mobile)entity,
+                        Mouse.Position.X - SanctuaryAvatarHealthGump.FrameWidth / 2,
+                        Mouse.Position.Y - SanctuaryAvatarHealthGump.FrameHeight / 2));
+                }
+                else if (ProfileManager.CurrentProfile.CustomBarsToggled)
                 {
                     Rectangle rect = new Rectangle(
                         0,
@@ -538,14 +544,14 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     _borderColor = SolidColorTextureCache.GetTexture(Color.Red);
                     _background.Hue = _renderedText.Hue = entity is Mobile m
-                        ? Notoriety.GetHue(m.NotorietyFlag)
+                        ? Notoriety.GetHue(m.NameNotoriety)
                         : (ushort)0x0481;
                 }
                 else
                 {
                     _borderColor = SolidColorTextureCache.GetTexture(Color.Black);
                     _background.Hue = _renderedText.Hue = entity is Mobile m
-                        ? Notoriety.GetHue(m.NotorietyFlag)
+                        ? Notoriety.GetHue(m.NameNotoriety)
                         : (ushort)0x0481;
                 }
             }

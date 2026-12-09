@@ -67,7 +67,7 @@ namespace ClassicUO.Game.Managers
 
             if (SerialHelper.IsMobile(entity.Serial) && entity is Mobile mobile)
             {
-                return mobile.NotorietyFlag switch
+                return mobile.NameNotoriety switch
                 {
                     NotorietyFlag.Innocent => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Innocent),
                     NotorietyFlag.Ally => TypeAllowed.HasFlag(NameOverheadTypeAllowed.Ally),

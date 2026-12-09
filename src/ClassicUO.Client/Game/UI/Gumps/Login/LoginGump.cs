@@ -343,7 +343,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
                 _passwordFake = new PasswordStbTextBox
                 (
                     5,
-                    16,
+                    30,
                     190,
                     false,
                     hue: 0x034F

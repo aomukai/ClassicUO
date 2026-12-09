@@ -243,8 +243,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 else
                 {
-                    if(StatusGumpBase.GetStatusGump() is null)
-                        UIManager.Add(StatusGumpBase.AddStatusGump(World, ScreenCoordinateX, ScreenCoordinateY));
+                    GameActions.OpenStatusBar(World);
 
                     if (ProfileManager.CurrentProfile.StatusGumpBarMutuallyExclusive)
                         Dispose();
@@ -571,7 +570,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (mobile != null)
                 {
-                    textColor = Notoriety.GetHue(mobile.NotorietyFlag);
+                    textColor = Notoriety.GetHue(mobile.NameNotoriety);
                 }
 
                 if (_textBox != null && _textBox.Hue != textColor)
@@ -736,7 +735,7 @@ namespace ClassicUO.Game.UI.Gumps
                             HPB_WIDTH,
                             true,
                             FontStyle.Cropped | FontStyle.BlackBorder,
-                            Notoriety.GetHue((entity as Mobile)?.NotorietyFlag ?? NotorietyFlag.Gray),
+                            Notoriety.GetHue((entity as Mobile)?.NameNotoriety ?? NotorietyFlag.Gray),
                             TEXT_ALIGN_TYPE.TS_CENTER
                         )
                         {
@@ -899,7 +898,7 @@ namespace ClassicUO.Game.UI.Gumps
                             32,
                             isunicode: true,
                             style: FontStyle.Cropped | FontStyle.BlackBorder,
-                            hue: Notoriety.GetHue((entity as Mobile)?.NotorietyFlag ?? NotorietyFlag.Gray),
+                            hue: Notoriety.GetHue((entity as Mobile)?.NameNotoriety ?? NotorietyFlag.Gray),
                             maxWidth: Width,
                             align: TEXT_ALIGN_TYPE.TS_CENTER
                         )
@@ -1153,7 +1152,7 @@ namespace ClassicUO.Game.UI.Gumps
                             32,
                             HPB_WIDTH,
                             true,
-                            hue: Notoriety.GetHue((entity as Mobile)?.NotorietyFlag ?? NotorietyFlag.Gray),
+                            hue: Notoriety.GetHue((entity as Mobile)?.NameNotoriety ?? NotorietyFlag.Gray),
                             style: FontStyle.Cropped | FontStyle.BlackBorder,
                             align: TEXT_ALIGN_TYPE.TS_CENTER
                         )
@@ -1388,7 +1387,7 @@ namespace ClassicUO.Game.UI.Gumps
                             109,
                             false,
                             FontStyle.Fixed | FontStyle.BlackBorder,
-                            Notoriety.GetHue((entity as Mobile)?.NotorietyFlag ?? NotorietyFlag.Gray)
+                            Notoriety.GetHue((entity as Mobile)?.NameNotoriety ?? NotorietyFlag.Gray)
                         )
                         {
                             X = 0,
@@ -1754,9 +1753,9 @@ namespace ClassicUO.Game.UI.Gumps
                     _bars[0].IsVisible = true;
                 }
 
-                if (inparty && mobile != null)
+                if (mobile != null && (inparty || mobile.NameStyle != Sanctuary.MobileNameStyle.Native))
                 {
-                    textColor = Notoriety.GetHue(mobile.NotorietyFlag);
+                    textColor = Notoriety.GetHue(mobile.NameNotoriety);
                 }
                 else
                 {

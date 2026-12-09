@@ -21,11 +21,39 @@ namespace ClassicUO.Assets
         public const int MAX_ACTIONS = 80; // gargoyle is like 78
         public const int MAX_DIRECTIONS = 5;
 
+        private const ushort SuccubusBody = 149;
+        // The override has its own file index, outside the regular anim*.mul range.
+        private const int SuccubusFileIndex = 10;
+        private const int RavenFileIndex = 11;
+        private const int CampaignBossFileIndex = 12;
+        private const int SummonBodyFileIndex = 13;
+        private const int DruidFormFileIndex = 14;
+        private const int MonsterRoleFileIndex = 15;
+        // Three read-only views of the same packed skeleton animations, each with a cloth palette.
+        private const int IceMageFileIndex = 16;
+        private const int LightningMageFileIndex = IceMageFileIndex + 2;
+        private const int FirstMonsterRoleBody = 2019;
+        private const int OriginalMonsterRoleCount = 17;
+        private const int MonsterRoleBodyCount = OriginalMonsterRoleCount + 2;
+        private const int OverrideBodyStride = (int)HighAnimationGroup.AnimationCount * MAX_DIRECTIONS;
+        private UOFileMul _succubusAnimations;
+        private AnimationDirection[] _succubusDirections;
+        private UOFileMul _ravenAnimations;
+        private AnimationDirection[] _ravenDirections;
+        private UOFileMul _bossAnimations;
+        private AnimationDirection[] _bossDirections;
+        private UOFileMul _summonAnimations;
+        private AnimationDirection[] _summonDirections;
+        private UOFileMul _druidFormAnimations;
+        private AnimationDirection[] _druidFormDirections;
+        private UOFileMul _monsterRoleAnimations;
+        private AnimationDirection[] _monsterRoleDirections;
+
 
         [ThreadStatic]
         private static FrameInfo[] _frames;
 
-        private readonly UOFileMul[] _files = new UOFileMul[10];
+        private readonly UOFileMul[] _files = new UOFileMul[SuccubusFileIndex];
         private readonly UOFileUop[] _filesUop = new UOFileUop[10];
 
         private readonly Dictionary<ushort, Dictionary<ushort, EquipConvData>> _equipConv = new Dictionary<ushort, Dictionary<ushort, EquipConvData>>();
@@ -55,6 +83,14 @@ namespace ClassicUO.Assets
         {
             // the verdata.mul patch map (FileID 6) is rebuilt on every file load
             _verdataAnimationBlocks = null;
+            ClearResources();
+            (_succubusAnimations, _succubusDirections) = LoadAnimationOverride("succubus", 1);
+            (_ravenAnimations, _ravenDirections) = LoadAnimationOverride("raven", Sanctuary.RavenAppearance.MaxCount);
+            (_bossAnimations, _bossDirections) = LoadAnimationOverride("campaign-bosses", Sanctuary.CampaignBossAppearance.Count);
+            (_summonAnimations, _summonDirections) = LoadAnimationOverride("summon-bodies", Sanctuary.SummonBodyAppearance.Count);
+            (_druidFormAnimations, _druidFormDirections) = LoadAnimationOverride("druid-forms", Sanctuary.DruidFormVisualProtocol.BodyCount);
+
+            (_monsterRoleAnimations, _monsterRoleDirections) = LoadAnimationOverride("monster-roles", MonsterRoleBodyCount);
 
             for (int i = 0; i < _files.Length; i++)
             {
@@ -214,6 +250,46 @@ namespace ClassicUO.Assets
             ProcessCorpseDef();
         }
 
+        public bool HasSuccubusAnimationOverride(ushort body) =>
+            body == SuccubusBody && _succubusDirections != null;
+
+        public bool HasSummonBody(ushort body) => _summonDirections != null && Sanctuary.SummonBodyAppearance.IsBody(body);
+
+        public bool HasDruidFormBody(ushort body) => _druidFormDirections != null && Sanctuary.DruidFormVisualProtocol.IsCustomBody(body);
+
+        private static (UOFileMul, AnimationDirection[]) LoadAnimationOverride(string name, int bodies)
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, "Data", "Sanctuary", "Animations", name);
+            var index = new FileInfo(path + ".idx");
+            var data = new FileInfo(path + ".mul");
+            if (!index.Exists || !data.Exists)
+            {
+                return (null, null);
+            }
+
+            int directionCount = bodies * OverrideBodyStride;
+            if (index.Length != directionCount * sizeof(AnimIdxBlock) || data.Length == 0)
+            {
+                Log.Warn($"Invalid Sanctuary {name} animation files");
+                return (null, null);
+            }
+
+            var file = new UOFileMul(data.FullName, index.FullName);
+            var directions = ReadMulIndices(file.IdxFile, 0, directionCount);
+            foreach (var direction in directions)
+            {
+                // 512 palette bytes, a frame count, and at least one frame offset.
+                if (direction.Size < 520 || (long)direction.Position + direction.Size > file.Length)
+                {
+                    file.Dispose();
+                    Log.Warn($"Invalid Sanctuary {name} animation entry");
+                    return (null, null);
+                }
+            }
+
+            return (file, directions);
+        }
+
         public bool ReplaceBody(ref ushort body, ref ushort hue)
         {
             if (_bodyInfos.TryGetValue(body, out var bodyInfo))
@@ -274,6 +350,70 @@ namespace ClassicUO.Assets
             out AnimationGroupsType animType
         )
         {
+            if (HasSuccubusAnimationOverride(body))
+            {
+                flags = AnimationFlags.Found;
+                fileIndex = SuccubusFileIndex;
+                animType = AnimationGroupsType.Monster;
+                return _succubusDirections;
+            }
+
+            int originalRole = body - FirstMonsterRoleBody;
+            int role = body switch
+            {
+                Sanctuary.TokunoAppearance.TetsuboOni => OriginalMonsterRoleCount,
+                Sanctuary.TokunoAppearance.YomotsuMiner => OriginalMonsterRoleCount + 1,
+                _ => originalRole >= 0 && originalRole < OriginalMonsterRoleCount ? originalRole : -1,
+            };
+            if (_monsterRoleDirections != null && role >= 0)
+            {
+                flags = AnimationFlags.Found;
+                fileIndex = MonsterRoleFileIndex;
+                animType = AnimationGroupsType.Monster;
+                return _monsterRoleDirections.AsSpan(role * OverrideBodyStride, OverrideBodyStride);
+            }
+
+            int boss = body - Sanctuary.CampaignBossAppearance.Leoric;
+            if (_bossDirections != null && boss >= 0 && boss < Sanctuary.CampaignBossAppearance.Count)
+            {
+                flags = AnimationFlags.Found;
+                fileIndex = CampaignBossFileIndex;
+                animType = AnimationGroupsType.Monster;
+                return _bossDirections.AsSpan(boss * OverrideBodyStride, OverrideBodyStride);
+            }
+
+            if (HasSummonBody(body))
+            {
+                flags = AnimationFlags.Found | AnimationFlags.Unknown1000;
+                fileIndex = SummonBodyFileIndex;
+                animType = AnimationGroupsType.Monster;
+                int index = Sanctuary.SummonBodyAppearance.ArchiveIndex(body);
+                if (Sanctuary.SummonBodyAppearance.IsElementalMage(body))
+                {
+                    index = 2 + Sanctuary.SummonBodyAppearance.MageStyle(body);
+                    fileIndex = IceMageFileIndex + Sanctuary.SummonBodyAppearance.MageElement(body) - 1;
+                }
+                return _summonDirections.AsSpan(index * OverrideBodyStride, OverrideBodyStride);
+            }
+
+            if (HasDruidFormBody(body))
+            {
+                flags = AnimationFlags.Found | AnimationFlags.Unknown1000;
+                fileIndex = DruidFormFileIndex;
+                animType = AnimationGroupsType.Monster;
+                int index = body - Sanctuary.DruidFormVisualProtocol.WerewolfBody;
+                return _druidFormDirections.AsSpan(index * OverrideBodyStride, OverrideBodyStride);
+            }
+
+            int flock = body - Sanctuary.RavenAppearance.FirstBody;
+            if (_ravenDirections != null && flock >= 0 && flock < Sanctuary.RavenAppearance.MaxCount)
+            {
+                flags = AnimationFlags.Found;
+                fileIndex = RavenFileIndex;
+                animType = AnimationGroupsType.Monster;
+                return _ravenDirections.AsSpan(flock * OverrideBodyStride, OverrideBodyStride);
+            }
+
             fileIndex = 0;
             animType = AnimationGroupsType.Unknown;
 
@@ -352,9 +492,21 @@ namespace ClassicUO.Assets
             }
 
 
-            fileIdx.Seek(offsetAddress, SeekOrigin.Begin);
+            var directions = ReadMulIndices(fileIdx, offsetAddress, actionCount * MAX_DIRECTIONS);
 
-            var size = actionCount * MAX_DIRECTIONS;
+            // verdata.mul patches (FileID 6) are applied to anim.mul only: the other
+            // animation files have their own block numbering.
+            if (fileIndex == 0)
+            {
+                ApplyVerdataPatches(directions, offsetAddress / sizeof(AnimIdxBlock));
+            }
+
+            return directions;
+        }
+
+        private static AnimationDirection[] ReadMulIndices(UOFile fileIdx, long offsetAddress, int size)
+        {
+            fileIdx.Seek(offsetAddress, SeekOrigin.Begin);
 
             var indicesBuf = ArrayPool<AnimIdxBlock>.Shared.Rent(size);
             fileIdx.Read(MemoryMarshal.AsBytes(indicesBuf.AsSpan(0, size)));
@@ -371,13 +523,6 @@ namespace ClassicUO.Assets
             }
 
             ArrayPool<AnimIdxBlock>.Shared.Return(indicesBuf);
-
-            // verdata.mul patches (FileID 6) are applied to anim.mul only: the other
-            // animation files have their own block numbering.
-            if (fileIndex == 0)
-            {
-                ApplyVerdataPatches(directions, offsetAddress / sizeof(AnimIdxBlock));
-            }
 
             return directions;
         }
@@ -1007,7 +1152,27 @@ namespace ClassicUO.Assets
                     : AnimationGroupsType.Human;
         }
 
-        public override void ClearResources() { }
+        public override void ClearResources()
+        {
+            _succubusAnimations?.Dispose();
+            _succubusAnimations = null;
+            _succubusDirections = null;
+            _ravenAnimations?.Dispose();
+            _ravenAnimations = null;
+            _ravenDirections = null;
+            _bossAnimations?.Dispose();
+            _bossAnimations = null;
+            _bossDirections = null;
+            _summonAnimations?.Dispose();
+            _summonAnimations = null;
+            _summonDirections = null;
+            _druidFormAnimations?.Dispose();
+            _druidFormAnimations = null;
+            _druidFormDirections = null;
+            _monsterRoleAnimations?.Dispose();
+            _monsterRoleAnimations = null;
+            _monsterRoleDirections = null;
+        }
 
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1456,7 +1621,7 @@ namespace ClassicUO.Assets
 
         public Span<FrameInfo> ReadMULAnimationFrames(int fileIndex, AnimationDirection index, bool isVerdata = false)
         {
-            if (!isVerdata && (fileIndex < 0 || fileIndex >= _files.Length))
+            if (!isVerdata && (fileIndex < 0 || fileIndex > LightningMageFileIndex))
             {
                 return Span<FrameInfo>.Empty;
             }
@@ -1473,7 +1638,19 @@ namespace ClassicUO.Assets
 
             // Blocks that came from a verdata.mul patch are read from verdata.mul itself:
             // anim*.mul contains no bytes for them at all.
-            var file = isVerdata ? FileManager.Verdata?.File : _files[fileIndex];
+            var file = isVerdata
+                ? FileManager.Verdata?.File
+                : fileIndex switch
+                {
+                    SuccubusFileIndex => _succubusAnimations,
+                    RavenFileIndex => _ravenAnimations,
+                    CampaignBossFileIndex => _bossAnimations,
+                    SummonBodyFileIndex => _summonAnimations,
+                    DruidFormFileIndex => _druidFormAnimations,
+                    MonsterRoleFileIndex => _monsterRoleAnimations,
+                    >= IceMageFileIndex and <= LightningMageFileIndex => _summonAnimations,
+                    _ => _files[fileIndex]
+                };
 
             if (file == null || index.Position + index.Size > file.Length)
             {
@@ -1485,6 +1662,12 @@ namespace ClassicUO.Assets
             var buf = new byte[index.Size];
             file.Read(buf);
 
+            if (!isVerdata && fileIndex >= IceMageFileIndex)
+            {
+                var colors = MemoryMarshal.Cast<byte, ushort>(buf.AsSpan(0, 512));
+                for (int i = 0; i < colors.Length; i++)
+                    colors[i] = DyeMageCloth(colors[i], fileIndex - IceMageFileIndex);
+            }
             var reader = new StackDataReader(buf);
             var palette = MemoryMarshal.Cast<byte, ushort>(reader.Buffer.Slice(reader.Position, 512));
             reader.Skip(512);
@@ -1509,6 +1692,21 @@ namespace ClassicUO.Assets
             }
 
             return frames;
+        }
+
+        private static ushort DyeMageCloth(ushort color, int dye)
+        {
+            // The painted wool is violet. Bone, leather, brass trim and the wooden staff are warm.
+            int r = color >> 10 & 31, g = color >> 5 & 31, b = color & 31;
+            if (b <= g || r > b + 1 || b > 24)
+                return color;
+            int light = Math.Min(31, 4 + Math.Max(r, b) * 5 / 3);
+            return dye switch
+            {
+                0 => (ushort)((light / 3 << 10) | (light * 2 / 3 << 5) | light),
+                1 => (ushort)((light << 10) | (light / 3 << 5) | light / 4),
+                _ => (ushort)((light << 10) | (light << 5) | light)
+            };
         }
 
         private void ReadSpriteData(

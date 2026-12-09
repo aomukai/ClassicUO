@@ -62,18 +62,11 @@ namespace ClassicUO.Game.UI.Gumps
         // fonts
         private FontSelector _fontSelectorChat;
         private Checkbox _forceUnicodeJournal;
-        private InputField _gameWindowHeight;
         private Checkbox _maxJournalFilesEnabled;
         private InputField _maxJournalFiles;
         private Checkbox _journalFileWithSerial;
 
-        private Checkbox _gameWindowLock, _gameWindowFullsize;
-        // GameWindowPosition
-        private InputField _gameWindowPositionX;
-        private InputField _gameWindowPositionY;
 
-        // GameWindowSize
-        private InputField _gameWindowWidth;
         private Combobox _gridLoot;
         private Checkbox _hideScreenshotStoredInMessage;
         private Checkbox _highlightObjects, /*_smoothMovements,*/
@@ -91,12 +84,9 @@ namespace ClassicUO.Game.UI.Gumps
                          _hideVegetation,
                          _noColorOutOfRangeObjects,
                          _useCircleOfTransparency,
-                         _enableTopbar,
                          _holdDownKeyTab,
                          _holdDownKeyAlt,
                          _closeAllAnchoredGumpsWithRClick,
-                         _chatAfterEnter,
-                         _chatAdditionalButtonsCheckbox,
                          _chatShiftEnterCheckbox,
                          _enableCaveBorder;
         private Checkbox _holdShiftForContext, _holdShiftToSplitStack, _reduceFPSWhenInactive, _sallosEasyGrab, _partyInviteGump, _objectsFading, _textFading, _holdAltToMoveGumps;
@@ -110,7 +100,7 @@ namespace ClassicUO.Game.UI.Gumps
         private ClickableColorBox _innocentColorPickerBox, _friendColorPickerBox, _crimialColorPickerBox, _canAttackColorPickerBox, _enemyColorPickerBox, _murdererColorPickerBox, _neutralColorPickerBox, _beneficColorPickerBox, _harmfulColorPickerBox;
         private HSliderBar _lightBar;
         private Checkbox _buffBarTime, _uiButtonsSingleClick, _queryBeforAttackCheckbox, _queryBeforeBeneficialCheckbox, _spellColoringCheckbox, _spellFormatCheckbox, _enableFastSpellsAssign;
-        private Checkbox _newTargetSystem, _showDPSCheckbox;
+        private Checkbox _newTargetSystem;
 
         // macro
         private MacroControl _macroControl;
@@ -908,18 +898,6 @@ namespace ClassicUO.Game.UI.Gumps
 
             section3.Add
             (
-                _enableTopbar = AddCheckBox
-                (
-                    null,
-                    ResGumps.DisableMenu,
-                    _currentProfile.TopbarGumpIsDisabled,
-                    0,
-                    0
-                )
-            );
-
-            section3.Add
-            (
                 _holdDownKeyAlt = AddCheckBox
                 (
                     null,
@@ -1614,18 +1592,6 @@ namespace ClassicUO.Game.UI.Gumps
 
             section.Add
             (
-                _gameWindowFullsize = AddCheckBox
-                (
-                    null,
-                    ResGumps.AlwaysUseFullsizeGameWindow,
-                    _currentProfile.GameWindowFullSize,
-                    startX,
-                    startY
-                )
-            );
-
-            section.Add
-            (
                 _windowBorderless = AddCheckBox
                 (
                     null,
@@ -1636,98 +1602,7 @@ namespace ClassicUO.Game.UI.Gumps
                 )
             );
 
-            section.Add
-            (
-                _gameWindowLock = AddCheckBox
-                (
-                    null,
-                    ResGumps.LockGameWindowMovingResizing,
-                    _currentProfile.GameWindowLock,
-                    startX,
-                    startY
-                )
-            );
-
-            section.Add(AddLabel(null, ResGumps.GamePlayWindowPosition, startX, startY));
-
-            section.AddRight
-            (
-                _gameWindowPositionX = AddInputField
-                (
-                    null,
-                    startX,
-                    startY,
-                    50,
-                    TEXTBOX_HEIGHT,
-                    null,
-                    50,
-                    false,
-                    true
-                ),
-                4
-            );
-
             var camera = Client.Game.Scene.Camera;
-
-            _gameWindowPositionX.SetText(camera.Bounds.X.ToString());
-
-            section.AddRight
-            (
-                _gameWindowPositionY = AddInputField
-                (
-                    null,
-                    startX,
-                    startY,
-                    50,
-                    TEXTBOX_HEIGHT,
-                    null,
-                    50,
-                    false,
-                    true
-                )
-            );
-
-            _gameWindowPositionY.SetText(camera.Bounds.Y.ToString());
-
-
-            section.Add(AddLabel(null, ResGumps.GamePlayWindowSize, startX, startY));
-
-            section.AddRight
-            (
-                _gameWindowWidth = AddInputField
-                (
-                    null,
-                    startX,
-                    startY,
-                    50,
-                    TEXTBOX_HEIGHT,
-                    null,
-                    50,
-                    false,
-                    true
-                )
-            );
-
-            _gameWindowWidth.SetText(camera.Bounds.Width.ToString());
-
-            section.AddRight
-            (
-                _gameWindowHeight = AddInputField
-                (
-                    null,
-                    startX,
-                    startY,
-                    50,
-                    TEXTBOX_HEIGHT,
-                    null,
-                    50,
-                    false,
-                    true
-                )
-            );
-
-            _gameWindowHeight.SetText(camera.Bounds.Height.ToString());
-
 
             SettingsSection section2 = AddSettingsSection(box, "Zoom");
             section2.Y = section.Bounds.Bottom + 40;
@@ -2547,28 +2422,13 @@ namespace ClassicUO.Game.UI.Gumps
             startX = 5;
             startY += _journalFileWithSerial.Height + 2 + 5;
 
-            _chatAfterEnter = AddCheckBox
-            (
-                rightArea,
-                ResGumps.ActiveChatWhenPressingEnter,
-                _currentProfile.ActivateChatAfterEnter,
-                startX,
-                startY
-            );
-
+            rightArea.Add(new Label("Press Enter to chat (required)", true, 0x0481)
+            {
+                X = startX,
+                Y = startY
+            });
             startX += 40;
-            startY += _chatAfterEnter.Height + 2;
-
-            _chatAdditionalButtonsCheckbox = AddCheckBox
-            (
-                rightArea,
-                ResGumps.UseAdditionalButtonsToActivateChat,
-                _currentProfile.ActivateChatAdditionalButtons,
-                startX,
-                startY
-            );
-
-            startY += _chatAdditionalButtonsCheckbox.Height + 2;
+            startY += 22;
 
             _chatShiftEnterCheckbox = AddCheckBox
             (
@@ -2882,17 +2742,6 @@ namespace ClassicUO.Game.UI.Gumps
             );
 
             startY += _enableFastSpellsAssign.Height + 2;
-
-            _showDPSCheckbox = AddCheckBox
-            (
-                rightArea,
-                ResGumps.ShowDPSWithDamage,
-                _currentProfile.ShowDPSWithDamageNumbers,
-                startX,
-                startY
-            );
-
-            startY += 30;
 
             int initialY = startY;
 
@@ -3622,7 +3471,6 @@ namespace ClassicUO.Game.UI.Gumps
                     _sliderFPS.Value = 60;
                     _reduceFPSWhenInactive.IsChecked = true;
                     _highlightObjects.IsChecked = true;
-                    _enableTopbar.IsChecked = false;
                     _newTargetSystem.IsChecked = true;
                     _holdDownKeyTab.IsChecked = true;
                     _holdDownKeyAlt.IsChecked = true;
@@ -3711,12 +3559,6 @@ namespace ClassicUO.Game.UI.Gumps
                     _windowBorderless.IsChecked = false;
                     _zoomCheckbox.IsChecked = false;
                     _restorezoomCheckbox.IsChecked = false;
-                    _gameWindowWidth.SetText("600");
-                    _gameWindowHeight.SetText("480");
-                    _gameWindowPositionX.SetText("20");
-                    _gameWindowPositionY.SetText("20");
-                    _gameWindowLock.IsChecked = false;
-                    _gameWindowFullsize.IsChecked = false;
                     _enableDeathScreen.IsChecked = true;
                     _enableBlackWhiteEffect.IsChecked = true;
                     Client.Game.Scene.Camera.Zoom = 1f;
@@ -3769,9 +3611,7 @@ namespace ClassicUO.Game.UI.Gumps
                     _guildMessageColorPickerBox.Hue = 0x0044;
                     _allyMessageColorPickerBox.Hue = 0x0057;
                     _chatMessageColorPickerBox.Hue = 0x0256;
-                    _chatAfterEnter.IsChecked = false;
-                    UIManager.SystemChat.IsActive = !_chatAfterEnter.IsChecked;
-                    _chatAdditionalButtonsCheckbox.IsChecked = true;
+                    UIManager.SystemChat.IsActive = false;
                     _chatShiftEnterCheckbox.IsChecked = true;
                     _saveJournalCheckBox.IsChecked = false;
                     _hideChatGradient.IsChecked = false;
@@ -3783,7 +3623,6 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 8: // combat
-                    _showDPSCheckbox.IsChecked = false;
                     _innocentColorPickerBox.Hue = 0x005A;
                     _friendColorPickerBox.Hue = 0x0044;
                     _crimialColorPickerBox.Hue = 0x03b2;
@@ -3823,8 +3662,8 @@ namespace ClassicUO.Game.UI.Gumps
                     break;
 
                 case 11: // containers
-                    _containersScale.Value = 100;
-                    _containerScaleItems.IsChecked = false;
+                    _containersScale.Value = Profile.DefaultContainerScale;
+                    _containerScaleItems.IsChecked = true;
                     _useLargeContianersGumps.IsChecked = false;
                     _containerDoubleClickToLoot.IsChecked = false;
                     _relativeDragAnDropItems.IsChecked = false;
@@ -3850,7 +3689,6 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void Apply()
         {
-            WorldViewportGump vp = UIManager.GetGump<WorldViewportGump>();
 
             // general
             if (Settings.GlobalSettings.FPS != _sliderFPS.Value)
@@ -3892,20 +3730,6 @@ namespace ClassicUO.Game.UI.Gumps
                 _currentProfile.DrawRoofs = !_drawRoofs.IsChecked;
 
                 Client.Game.GetScene<GameScene>()?.UpdateMaxDrawZ(true);
-            }
-
-            if (_currentProfile.TopbarGumpIsDisabled != _enableTopbar.IsChecked)
-            {
-                if (_enableTopbar.IsChecked)
-                {
-                    UIManager.GetGump<TopBarGump>()?.Dispose();
-                }
-                else
-                {
-                    TopBarGump.Create(World);
-                }
-
-                _currentProfile.TopbarGumpIsDisabled = _enableTopbar.IsChecked;
             }
 
             if (_currentProfile.EnableCaveBorder != _enableCaveBorder.IsChecked)
@@ -4003,13 +3827,6 @@ namespace ClassicUO.Game.UI.Gumps
             _currentProfile.AllyMessageHue = _allyMessageColorPickerBox.Hue;
             _currentProfile.ChatMessageHue = _chatMessageColorPickerBox.Hue;
 
-            if (_currentProfile.ActivateChatAfterEnter != _chatAfterEnter.IsChecked)
-            {
-                UIManager.SystemChat.IsActive = !_chatAfterEnter.IsChecked;
-                _currentProfile.ActivateChatAfterEnter = _chatAfterEnter.IsChecked;
-            }
-
-            _currentProfile.ActivateChatAdditionalButtons = _chatAdditionalButtonsCheckbox.IsChecked;
             _currentProfile.ActivateChatShiftEnterSupport = _chatShiftEnterCheckbox.IsChecked;
             _currentProfile.SaveJournalToFile = _saveJournalCheckBox.IsChecked;
             _currentProfile.OverheadPartyMessages = _partyMessagesOverhead.IsChecked;
@@ -4071,76 +3888,6 @@ namespace ClassicUO.Game.UI.Gumps
                     bar.Dispose();
             }
 
-
-            int.TryParse(_gameWindowWidth.Text, out int gameWindowSizeWidth);
-            int.TryParse(_gameWindowHeight.Text, out int gameWindowSizeHeight);
-
-            if (gameWindowSizeWidth != Client.Game.Scene.Camera.Bounds.Width || gameWindowSizeHeight != Client.Game.Scene.Camera.Bounds.Height)
-            {
-                if (vp != null)
-                {
-                    var s = new Point(Client.Game.ScaleWithDpi(gameWindowSizeWidth), Client.Game.ScaleWithDpi(gameWindowSizeHeight));
-
-                    Point n = vp.ResizeGameWindow(s);
-
-                    _gameWindowWidth.SetText(n.X.ToString());
-                    _gameWindowHeight.SetText(n.Y.ToString());
-                }
-            }
-
-            int.TryParse(_gameWindowPositionX.Text, out int gameWindowPositionX);
-            int.TryParse(_gameWindowPositionY.Text, out int gameWindowPositionY);
-
-            if (gameWindowPositionX != camera.Bounds.X || gameWindowPositionY != camera.Bounds.Y)
-            {
-                if (vp != null)
-                {
-                    vp.SetGameWindowPosition(new Point(gameWindowPositionX, gameWindowPositionY));
-                    _currentProfile.GameWindowPosition = vp.Location;
-                }
-            }
-
-            if (_currentProfile.GameWindowLock != _gameWindowLock.IsChecked)
-            {
-                if (vp != null)
-                {
-                    vp.CanMove = !_gameWindowLock.IsChecked;
-                }
-
-                _currentProfile.GameWindowLock = _gameWindowLock.IsChecked;
-            }
-
-            if (_currentProfile.GameWindowFullSize != _gameWindowFullsize.IsChecked)
-            {
-                Point n = Point.Zero, loc = Point.Zero;
-
-                if (_gameWindowFullsize.IsChecked)
-                {
-                    if (vp != null)
-                    {
-                        var size = new Point(Client.Game.Window.ClientBounds.Width, Client.Game.Window.ClientBounds.Height);
-                        n = vp.ResizeGameWindow(size);
-                        vp.SetGameWindowPosition(new Point(-5, -5));
-                        _currentProfile.GameWindowPosition = vp.Location;
-                    }
-                }
-                else
-                {
-                    if (vp != null)
-                    {
-                        n = vp.ResizeGameWindow(new Point(600, 480));
-                        vp.SetGameWindowPosition(new Point(20, 20));
-                        _currentProfile.GameWindowPosition = vp.Location;
-                    }
-                }
-
-                _gameWindowPositionX.SetText(loc.X.ToString());
-                _gameWindowPositionY.SetText(loc.Y.ToString());
-                _gameWindowWidth.SetText(n.X.ToString());
-                _gameWindowHeight.SetText(n.Y.ToString());
-
-                _currentProfile.GameWindowFullSize = _gameWindowFullsize.IsChecked;
-            }
 
             if (_currentProfile.WindowBorderless != _windowBorderless.IsChecked)
             {
@@ -4213,7 +3960,6 @@ namespace ClassicUO.Game.UI.Gumps
             _currentProfile.EnabledSpellHue = _spellColoringCheckbox.IsChecked;
             _currentProfile.EnabledSpellFormat = _spellFormatCheckbox.IsChecked;
             _currentProfile.SpellDisplayFormat = _spellFormatBox.Text;
-            _currentProfile.ShowDPSWithDamageNumbers = _showDPSCheckbox.IsChecked;
 
             // macros
             World.Macros.Save();
@@ -4427,16 +4173,6 @@ namespace ClassicUO.Game.UI.Gumps
             _currentProfile.TooltipFont = _tooltip_font_selector.GetSelectedFont();
 
             _currentProfile?.Save(World, ProfileManager.ProfilePath);
-        }
-
-        internal void UpdateVideo()
-        {
-            var camera = Client.Game.Scene.Camera;
-
-            _gameWindowPositionX.SetText(camera.Bounds.X.ToString());
-            _gameWindowPositionY.SetText(camera.Bounds.Y.ToString());
-            _gameWindowWidth.SetText(camera.Bounds.Width.ToString());
-            _gameWindowHeight.SetText(camera.Bounds.Height.ToString());
         }
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)

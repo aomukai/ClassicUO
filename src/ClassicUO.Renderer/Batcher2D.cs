@@ -252,6 +252,25 @@ namespace ClassicUO.Renderer
             float depth
         )
         {
+            DrawStretchedLand(texture, position, sourceRect, ref yOffsets, ref normalTop, ref normalRight,
+                ref normalLeft, ref normalBottom, hue, depth, diamondArt: false);
+        }
+
+        public void DrawStretchedLand
+        (
+            Texture2D texture,
+            Vector2 position,
+            Rectangle sourceRect,
+            ref YOffsets yOffsets,
+            ref Vector3 normalTop,
+            ref Vector3 normalRight,
+            ref Vector3 normalLeft,
+            ref Vector3 normalBottom,
+            Vector3 hue,
+            float depth,
+            bool diamondArt
+        )
+        {
             EnsureSize();
 
             ref PositionNormalTextureColor4 vertex = ref _vertexInfo[_numSprites];
@@ -268,6 +287,12 @@ namespace ClassicUO.Renderer
             vertex.TextureCoordinate2.Y = (_cornerOffsetY[2] * sourceH) + sourceY;
             vertex.TextureCoordinate3.X = (_cornerOffsetX[3] * sourceW) + sourceX;
             vertex.TextureCoordinate3.Y = (_cornerOffsetY[3] * sourceH) + sourceY;
+            if (diamondArt)
+            {
+                vertex.TextureCoordinate0.X = vertex.TextureCoordinate3.X = sourceX + sourceW * 0.5f;
+                vertex.TextureCoordinate1.Y = vertex.TextureCoordinate2.Y = sourceY + sourceH * 0.5f;
+            }
+
             vertex.TextureCoordinate0.Z = 0;
             vertex.TextureCoordinate1.Z = 0;
             vertex.TextureCoordinate2.Z = 0;
@@ -305,10 +330,10 @@ namespace ClassicUO.Renderer
             PushSprite(texture);
         }
 
-        public void DrawShadow(Texture2D texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
+        public void DrawShadow(Texture2D texture, Vector2 position, Rectangle sourceRect, bool flip, float depth, float scale = 1f)
         {
-            float width = sourceRect.Width;
-            float height = sourceRect.Height * 0.5f;
+            float width = sourceRect.Width * scale;
+            float height = sourceRect.Height * 0.5f * scale;
             float translatedY = position.Y + height - 10;
             float ratio = height / width;
 

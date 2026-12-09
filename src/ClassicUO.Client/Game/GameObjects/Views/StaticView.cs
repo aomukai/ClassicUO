@@ -16,6 +16,9 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool TransparentTest(int z)
         {
+            if (Graphic is >= Sanctuary.BucsShipyardLayout.FirstGraphic and < Sanctuary.BucsShipyardLayout.EndGraphic)
+                return false;
+
             bool r = true;
 
             if (Z <= z - ItemData.Height)
@@ -38,6 +41,11 @@ namespace ClassicUO.Game.GameObjects
             }
 
             ushort graphic = Graphic;
+            if (Sanctuary.WorldDecorationGraphics.IsDaggerRoof(graphic) && World.Player is { } viewer
+                && Sanctuary.WorldDecorationGraphics.SameDaggerBuilding(World.MapIndex, X, Y, viewer.X, viewer.Y))
+                return false;
+            if (graphic is >= Sanctuary.WorldDecorationGraphics.DaggerHallRoof and < Sanctuary.WorldDecorationGraphics.DaggerHallRoof + 12)
+                posY += 144;
             ushort hue = Hue;
             bool partial = ItemData.IsPartialHue;
 
@@ -94,6 +102,10 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
+            if (Sanctuary.WorldDecorationGraphics.IsDaggerRoof(Graphic) ||
+                Graphic is >= Sanctuary.WorldDecorationGraphics.DaggerMeadow and < Sanctuary.WorldDecorationGraphics.DaggerMeadow + 256
+                or >= Sanctuary.WorldDecorationGraphics.DaggerGroundFirst and < Sanctuary.WorldDecorationGraphics.DaggerLintel)
+                return false;
             if (
                 !(
                     SelectedObject.Object == this

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
@@ -15,6 +15,7 @@ namespace ClassicUO.Game.UI.Controls
 {
     internal class ItemGump : Control
     {
+        private const int StackOffset = 5;
         private ushort _graphic;
         private readonly bool _is_gump;
         private readonly Gump _gump;
@@ -68,6 +69,7 @@ namespace ClassicUO.Game.UI.Controls
         public bool IsPartialHue { get; set; }
         public bool HighlightOnMouseOver { get; set; }
         public bool CanPickUp { get; set; }
+        public bool UseScale2x { get; set; }
 
         public override void Update()
         {
@@ -124,9 +126,7 @@ namespace ClassicUO.Game.UI.Controls
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(hue, partialHue, 1);
 
-            ref readonly var spriteInfo = ref _is_gump
-                ? ref Client.Game.UO.Gumps.GetGump(Graphic)
-                : ref Client.Game.UO.Arts.GetArt(Graphic);
+            var spriteInfo = GetDisplaySprite(out _);
 
             var texture = spriteInfo.Texture;
             if (spriteInfo.Texture != null)
@@ -152,8 +152,8 @@ namespace ClassicUO.Game.UI.Controls
                             && item.ItemData.IsStackable
                         )
                         {
-                            rect.X += 5;
-                            rect.Y += 5;
+                            rect.X += StackOffset;
+                            rect.Y += StackOffset;
 
                             batcher.Draw(texture, rect, sourceRectangle, hueVector, layerDepth);
                         }
@@ -168,11 +168,7 @@ namespace ClassicUO.Game.UI.Controls
 
         public override bool Contains(int x, int y)
         {
-            ref readonly var spriteInfo = ref _is_gump
-                ? ref Client.Game.UO.Gumps.GetGump(Graphic)
-                : ref Client.Game.UO.Arts.GetArt(Graphic);
-
-            if (spriteInfo.Texture == null)
+            if (GetDisplaySprite(out bool scale2x).Texture == null)
             {
                 return false;
             }
@@ -181,7 +177,8 @@ namespace ClassicUO.Game.UI.Controls
             y -= Offset.Y;
 
             if (
-                ProfileManager.CurrentProfile != null
+                !scale2x
+                && ProfileManager.CurrentProfile != null
                 && ProfileManager.CurrentProfile.ScaleItemsInsideContainers
             )
             {
@@ -191,42 +188,49 @@ namespace ClassicUO.Game.UI.Controls
                 y = (int)(y / scale);
             }
 
-            if (_is_gump)
+            if (PixelCheck(x, y))
             {
-                if (Client.Game.UO.Gumps.PixelCheck(Graphic, x, y))
-                {
-                    return true;
-                }
-
-                Item item = _gump.World.Items.Get(LocalSerial);
-
-                if (item != null && !item.IsCoin && item.Amount > 1 && item.ItemData.IsStackable)
-                {
-                    if (Client.Game.UO.Gumps.PixelCheck(Graphic, x - 5, y - 5))
-                    {
-                        return true;
-                    }
-                }
-            }
-            else
-            {
-                if (Client.Game.UO.Arts.PixelCheck(Graphic, x, y))
-                {
-                    return true;
-                }
-
-                Item item = _gump.World.Items.Get(LocalSerial);
-
-                if (item != null && !item.IsCoin && item.Amount > 1 && item.ItemData.IsStackable)
-                {
-                    if (Client.Game.UO.Arts.PixelCheck(Graphic, x - 5, y - 5))
-                    {
-                        return true;
-                    }
-                }
+                return true;
             }
 
-            return false;
+            Item item = _gump.World.Items.Get(LocalSerial);
+            return item != null && !item.IsCoin && (!scale2x || !item.IsMulti)
+                && item.Amount > 1 && item.ItemData.IsStackable
+                && PixelCheck(x - StackOffset, y - StackOffset);
+
+            bool PixelCheck(int px, int py)
+            {
+                if (scale2x)
+                {
+                    return Client.Game.UO.Arts.Scale2xPixelCheck(Graphic, px, py);
+                }
+
+                return _is_gump
+                    ? Client.Game.UO.Gumps.PixelCheck(Graphic, px, py)
+                    : Client.Game.UO.Arts.PixelCheck(Graphic, px, py);
+            }
+        }
+
+        private SpriteInfo GetDisplaySprite(out bool scale2x)
+        {
+            if (UseScale2x)
+            {
+                var sprite = Client.Game.UO.Arts.GetScale2xArt(Graphic);
+                if (sprite.Texture != null && sprite.UV.Width == Width && sprite.UV.Height == Height)
+                {
+                    scale2x = true;
+                    return sprite;
+                }
+            }
+
+            scale2x = false;
+            return _is_gump ? Client.Game.UO.Gumps.GetGump(Graphic) : Client.Game.UO.Arts.GetArt(Graphic);
+        }
+
+        protected override void CloseWithRightClick()
+        {
+            if (ClassBeltClient.UseInventoryScroll(_gump.World, LocalSerial)) { return; }
+            base.CloseWithRightClick();
         }
 
         protected override void OnMouseUp(int x, int y, MouseButtonType button)

@@ -66,6 +66,8 @@ namespace ClassicUO.Game.UI.Controls
         public int ScrollValue => _scrollBar.Value;
         public int ScrollMinValue => _scrollBar.MinValue;
         public int ScrollMaxValue => _scrollBar.MaxValue;
+        public void ScrollToStart() => _scrollBar.Value = _scrollBar.MinValue;
+        public void ScrollToEnd() => _scrollBar.Value = _scrollBar.MaxValue;
 
 
         public Rectangle ScissorRectangle;

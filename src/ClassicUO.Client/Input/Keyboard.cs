@@ -1,13 +1,13 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System.Collections.Generic;
 using SDL3;
 
 namespace ClassicUO.Input
 {
     internal static class Keyboard
     {
-        private static SDL.SDL_Keycode _code;
-
+        private static readonly HashSet<SDL.SDL_Keycode> HeldKeys = new();
 
         public static SDL.SDL_Keymod IgnoreKeyMod { get; } = SDL.SDL_Keymod.SDL_KMOD_CAPS | SDL.SDL_Keymod.SDL_KMOD_NUM | SDL.SDL_Keymod.SDL_KMOD_MODE | SDL.SDL_Keymod.SDL_KMOD_SCROLL;
 
@@ -16,10 +16,18 @@ namespace ClassicUO.Input
         public static bool Ctrl { get; private set; }
 
 
-        //public static bool IsKeyPressed(SDL.SDL_Keycode code)
-        //{
-        //    return code != SDL.SDL_Keycode.SDLK_UNKNOWN && _code == code;
-        //}
+        public static bool IsKeyHeld(SDL.SDL_Keycode key) => key switch
+        {
+            SDL.SDL_Keycode.SDLK_LALT => Alt,
+            SDL.SDL_Keycode.SDLK_LCTRL => Ctrl,
+            _ => HeldKeys.Contains(key)
+        };
+
+        public static void ClearHeldKeys()
+        {
+            HeldKeys.Clear();
+            Alt = Ctrl = Shift = false;
+        }
 
         //public static bool IsModPressed(SDL.SDL_Keymod mod, SDL.SDL_Keymod tocheck)
         //{
@@ -30,6 +38,7 @@ namespace ClassicUO.Input
 
         public static void OnKeyUp(SDL.SDL_KeyboardEvent e)
         {
+            HeldKeys.Remove((SDL.SDL_Keycode)e.key);
             SDL.SDL_Keymod mod = e.mod & ~IgnoreKeyMod;
 
             if ((mod & (SDL.SDL_Keymod.SDL_KMOD_RALT | SDL.SDL_Keymod.SDL_KMOD_LCTRL)) == (SDL.SDL_Keymod.SDL_KMOD_RALT | SDL.SDL_Keymod.SDL_KMOD_LCTRL))
@@ -42,7 +51,6 @@ namespace ClassicUO.Input
             Alt = (e.mod & SDL.SDL_Keymod.SDL_KMOD_ALT) != SDL.SDL_Keymod.SDL_KMOD_NONE;
             Ctrl = (e.mod & SDL.SDL_Keymod.SDL_KMOD_CTRL) != SDL.SDL_Keymod.SDL_KMOD_NONE;
 
-            _code = SDL.SDL_Keycode.SDLK_UNKNOWN;
         }
 
         public static void OnKeyDown(SDL.SDL_KeyboardEvent e)
@@ -60,9 +68,7 @@ namespace ClassicUO.Input
             Ctrl = (e.mod & SDL.SDL_Keymod.SDL_KMOD_CTRL) != SDL.SDL_Keymod.SDL_KMOD_NONE;
 
             if ((SDL.SDL_Keycode)e.key != SDL.SDL_Keycode.SDLK_UNKNOWN)
-            {
-                _code = (SDL.SDL_Keycode)e.key;
-            }
+                HeldKeys.Add((SDL.SDL_Keycode)e.key);
         }
     }
 }

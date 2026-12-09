@@ -417,6 +417,11 @@ namespace ClassicUO.Game.Managers
 
                     string text = ((MacroObjectString) macro).Text;
 
+                    if (macro.Code == MacroType.Say && !string.IsNullOrWhiteSpace(text)
+                        && ClassCombatClient.TrySkillMacro(_world, text))
+                    {
+                        break;
+                    }
                     if (!string.IsNullOrEmpty(text))
                     {
                         MessageType type = MessageType.Regular;
@@ -644,7 +649,7 @@ namespace ClassicUO.Game.Managers
 
                                     if (macro.Code == MacroType.Close)
                                     {
-                                        UIManager.GetGump<MiniMapGump>()?.Dispose();
+                                        UIManager.GetGump<WorldMapGump>()?.SaveAndClose();
                                     }
 
                                     break;
@@ -653,7 +658,7 @@ namespace ClassicUO.Game.Managers
 
                                     if (macro.Code == MacroType.Close)
                                     {
-                                        UIManager.GetGump<OptionsGump>()?.Dispose();
+                                        UIManager.GetGump<SanctuaryOptionsGump>()?.Dispose();
                                     }
 
                                     break;
@@ -682,56 +687,13 @@ namespace ClassicUO.Game.Managers
 
                                 case MacroSubType.Status:
 
-                                    StatusGumpBase status = StatusGumpBase.GetStatusGump();
-
+                                    var sheet = UIManager.GetGump<PaperDollGump>(_world.Player);
                                     if (macro.Code == MacroType.Close)
-                                    {
-                                        if (status != null)
-                                        {
-                                            status.Dispose();
-                                        }
-                                        else
-                                        {
-                                            UIManager.GetGump<BaseHealthBarGump>(_world.Player)?.Dispose();
-                                        }
-                                    }
-                                    else if (macro.Code == MacroType.Minimize)
-                                    {
-                                        if (status != null)
-                                        {
-                                            if (ProfileManager.CurrentProfile.StatusGumpBarMutuallyExclusive)
-                                                status.Dispose();
-
-                                            if (ProfileManager.CurrentProfile.CustomBarsToggled)
-                                            {
-                                                UIManager.Add(new HealthBarGumpCustom(_world, _world.Player) { X = status.ScreenCoordinateX, Y = status.ScreenCoordinateY });
-                                            }
-                                            else
-                                            {
-                                                UIManager.Add(new HealthBarGump(_world, _world.Player) { X = status.ScreenCoordinateX, Y = status.ScreenCoordinateY });
-                                            }
-                                        }
-                                        else
-                                        {
-                                            UIManager.GetGump<BaseHealthBarGump>(_world.Player)?.BringOnTop();
-                                        }
-                                    }
+                                        sheet?.Dispose();
+                                    else if (macro.Code == MacroType.Minimize && sheet != null)
+                                        sheet.IsMinimized = true;
                                     else if (macro.Code == MacroType.Maximize)
-                                    {
-                                        if (status != null)
-                                        {
-                                            status.BringOnTop();
-                                        }
-                                        else
-                                        {
-                                            BaseHealthBarGump healthbar = UIManager.GetGump<BaseHealthBarGump>(_world.Player);
-
-                                            if (healthbar != null)
-                                            {
-                                                UIManager.Add(StatusGumpBase.AddStatusGump(_world, healthbar.ScreenCoordinateX, healthbar.ScreenCoordinateY));
-                                            }
-                                        }
-                                    }
+                                        GameActions.OpenStatusBar(_world);
 
                                     break;
 
@@ -768,7 +730,18 @@ namespace ClassicUO.Game.Managers
 
                                 case MacroSubType.Skills:
 
-                                    if (ProfileManager.CurrentProfile.StandardSkillsGump)
+                                    if (ClassCombatClient.Enabled)
+                                    {
+                                        var skillsSheet = UIManager.GetGump<SanctuarySkillsGump>();
+                                        if (skillsSheet != null)
+                                        {
+                                            if (macro.Code == MacroType.Close)
+                                                skillsSheet.Dispose();
+                                            else
+                                                skillsSheet.IsVisible = macro.Code == MacroType.Maximize;
+                                        }
+                                    }
+                                    else if (ProfileManager.CurrentProfile.StandardSkillsGump)
                                     {
                                         StandardSkillsGump skillgump = UIManager.GetGump<StandardSkillsGump>();
 
@@ -828,7 +801,12 @@ namespace ClassicUO.Game.Managers
 
                                 case MacroSubType.Overview:
 
-                                    if (macro.Code == MacroType.Close)
+                                    if (ClassCombatClient.Enabled)
+                                    {
+                                        if (macro.Code == MacroType.Close)
+                                            UIManager.GetGump<WorldMapGump>()?.SaveAndClose();
+                                    }
+                                    else if (macro.Code == MacroType.Close)
                                     {
                                         UIManager.GetGump<MiniMapGump>()?.Dispose();
                                     }
@@ -1176,7 +1154,7 @@ namespace ClassicUO.Game.Managers
                     break;
 
                 case MacroType.CircleTrans:
-                    ProfileManager.CurrentProfile.UseCircleOfTransparency = !ProfileManager.CurrentProfile.UseCircleOfTransparency;
+                    ProfileManager.CurrentProfile.TransparencyEnabled = !ProfileManager.CurrentProfile.TransparencyEnabled;
 
                     break;
 
@@ -1816,7 +1794,7 @@ namespace ClassicUO.Game.Managers
                 {
                     if (ent != null)
                     {
-                        GameActions.MessageOverhead(_world, string.Format(ResGeneral.Target0, ent.Name), Notoriety.GetHue(((Mobile) ent).NotorietyFlag), _world.Player);
+                        GameActions.MessageOverhead(_world, string.Format(ResGeneral.Target0, ent.Name), Notoriety.GetHue(((Mobile) ent).NameNotoriety), _world.Player);
 
                         _world.TargetManager.NewTargetSystemSerial = serial;
                         _world.TargetManager.SelectedTarget = serial;

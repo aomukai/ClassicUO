@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Game.Scenes;
+using ClassicUO.Input;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
@@ -11,7 +12,9 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class MenuGump : Gump
     {
+        internal const ushort WorkshopMenuId = 0x5343;
         private readonly ContainerHorizontal _container;
+        private bool _answered;
         private bool _isDown,
             _isLeft;
         private readonly HSliderBar _slider;
@@ -23,14 +26,24 @@ namespace ClassicUO.Game.UI.Gumps
             CanCloseWithRightClick = true;
             IsFromServer = true;
 
-            Add(new GumpPic(0, 0, 0x0910, 0));
-
-            Add(new ColorBox(217, 49, 1) { X = 40, Y = 42 });
-
-            Label label = new Label(name, false, 0x0386, 200, 1, FontStyle.Fixed)
+            bool workshop = ClassCombatClient.Enabled && serv == WorkshopMenuId;
+            if (workshop)
             {
-                X = 39,
-                Y = 18
+                Add(new SanctuaryBackdrop("character-frame", 298, 132, headerHeight: 36));
+                Add(new Line(39, 41, 219, 51, 0xFF486581) { AcceptMouseInput = false });
+                Add(new Line(40, 42, 217, 49, 0xFF241C1C) { AcceptMouseInput = false });
+                Add(new SanctuarySheetButton(266, 8, 22, "×", CloseWithRightClick, height: 21));
+            }
+            else
+            {
+                Add(new GumpPic(0, 0, 0x0910, 0));
+                Add(new ColorBox(217, 49, 1) { X = 40, Y = 42 });
+            }
+
+            Label label = new Label(name, workshop, workshop ? (ushort)0x0481 : (ushort)0x0386, workshop ? 235 : 200, 1, FontStyle.Fixed)
+            {
+                X = workshop ? 16 : 39,
+                Y = workshop ? 10 : 18
             };
 
             Add(label);
@@ -62,6 +75,13 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 _container.Value = _slider.Value;
             };
+
+            if (workshop)
+            {
+                Add(new SanctuarySheetButton(8, 53, 24, "<", () => _slider.Value -= 40));
+                Add(new SanctuarySheetButton(265, 53, 24, ">", () => _slider.Value += 40));
+                return;
+            }
 
             HitBox left = new HitBox(25, 60, 10, 15) { Alpha = 0f };
 
@@ -96,6 +116,16 @@ namespace ClassicUO.Game.UI.Gumps
         {
             base.Update();
 
+            // Keep the menu under the release event so it cannot click the world beneath it.
+            if (_answered)
+            {
+                if (!Mouse.LButtonPressed && !Mouse.RButtonPressed)
+                {
+                    Dispose();
+                }
+                return;
+            }
+
             if (_isDown)
             {
                 _container.Value += _isLeft ? -1 : 1;
@@ -112,6 +142,8 @@ namespace ClassicUO.Game.UI.Gumps
 
             view.MouseDoubleClick += (sender, e) =>
             {
+                if (_answered) { e.Result = true; return; }
+                _answered = true;
                 NetClient.Socket.Send_MenuResponse(
                     LocalSerial,
                     (ushort)ServerSerial,
@@ -119,7 +151,6 @@ namespace ClassicUO.Game.UI.Gumps
                     graphic,
                     hue
                 );
-                Dispose();
                 e.Result = true;
             };
 
@@ -133,8 +164,8 @@ namespace ClassicUO.Game.UI.Gumps
 
         protected override void CloseWithRightClick()
         {
-            base.CloseWithRightClick();
-
+            if (_answered) { return; }
+            _answered = true;
             NetClient.Socket.Send_MenuResponse(LocalSerial, (ushort)ServerSerial, 0, 0, 0);
         }
 

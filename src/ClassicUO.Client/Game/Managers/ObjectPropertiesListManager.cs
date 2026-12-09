@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using ClassicUO.Network;
 
 namespace ClassicUO.Game.Managers
@@ -11,7 +12,8 @@ namespace ClassicUO.Game.Managers
         private readonly Dictionary<uint, ItemProperty> _itemsProperties = new Dictionary<uint, ItemProperty>();
 
 
-        public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null)
+        public void Add(uint serial, uint revision, string name, string data, int namecliloc, int[] clilocs = null,
+            uint? nameColor = null)
         {
             if (!_itemsProperties.TryGetValue(serial, out ItemProperty prop))
             {
@@ -26,9 +28,28 @@ namespace ClassicUO.Game.Managers
             prop.Serial = serial;
             prop.Revision = revision;
             prop.Name = name;
+            prop.NameColor = nameColor;
             prop.Data = data;
             prop.NameCliloc = namecliloc;
             prop.Clilocs = clilocs;
+        }
+
+        internal static string ReadNameColor(string name, out uint? color)
+        {
+            const string prefix = "<basefont color=#";
+            const string suffix = "</basefont>";
+            const int digits = 6;
+            int endTag = prefix.Length + digits;
+            color = null;
+            if (name.Length <= endTag + 1 + suffix.Length || name[endTag] != '>'
+                || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                || !name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+                || !uint.TryParse(name.AsSpan(prefix.Length, digits), NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture, out uint rgb))
+                return name;
+
+            color = rgb;
+            return name[(endTag + 1)..^suffix.Length];
         }
 
 
@@ -72,17 +93,22 @@ namespace ClassicUO.Game.Managers
             return false;
         }
 
-        public bool TryGetNameAndData(uint serial, out string name, out string data)
+        public bool TryGetNameAndData(uint serial, out string name, out string data) =>
+            TryGetNameAndData(serial, out name, out data, out _);
+
+        public bool TryGetNameAndData(uint serial, out string name, out string data, out uint? nameColor)
         {
             if (_itemsProperties.TryGetValue(serial, out ItemProperty p))
             {
                 name = p.Name;
                 data = p.Data;
+                nameColor = p.NameColor;
 
                 return true;
             }
 
             name = data = null;
+            nameColor = null;
 
             return false;
         }
@@ -123,6 +149,7 @@ namespace ClassicUO.Game.Managers
         public bool IsEmpty => string.IsNullOrEmpty(Name) && string.IsNullOrEmpty(Data);
         public string Data;
         public string Name;
+        public uint? NameColor;
         public uint Revision;
         public uint Serial;
         public int NameCliloc;

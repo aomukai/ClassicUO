@@ -575,7 +575,7 @@ namespace ClassicUO.Game.Scenes
             // If in chunk mesh, mark visible instead of adding to render list
             if (obj.InChunkMesh && obj.MeshSpriteIndex >= 0)
             {
-                bool cot = ProfileManager.CurrentProfile.UseCircleOfTransparency
+                bool cot = ProfileManager.CurrentProfile.TransparencyEnabled
                     && obj.TransparentTest(_world.Player.Z + 5);
 
                 // Objects above _maxZ (or hidden roofs) are fading out via ProcessAlpha:
@@ -600,13 +600,7 @@ namespace ClassicUO.Game.Scenes
 
                 if (allowSelection && !(cot && IsMouseInsideCotCircle()) && obj.AllowedToDraw && obj.CheckMouseSelection())
                 {
-                    if (SelectedObject.Object is GameObject prev)
-                    {
-                        if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                            SelectedObject.Object = obj;
-                    }
-                    else
-                        SelectedObject.Object = obj;
+                    SelectedObject.Select(obj);
                 }
                 return 0;
             }
@@ -616,7 +610,7 @@ namespace ClassicUO.Game.Scenes
             // Gradient CoT for non-mesh objects (trees, foliage, animated statics).
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
-            if (_cotGradientMode && ProfileManager.CurrentProfile.UseCircleOfTransparency
+            if (_cotGradientMode && ProfileManager.CurrentProfile.TransparencyEnabled
                 && obj.Z < _maxZ && !(_noDrawRoofs && itemData.IsRoof)
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
@@ -700,13 +694,7 @@ namespace ClassicUO.Game.Scenes
         {
             if (allowSelection && obj.AllowedToDraw && obj.CheckMouseSelection())
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                        SelectedObject.Object = obj;
-                }
-                else
-                    SelectedObject.Object = obj;
+                SelectedObject.Select(obj);
             }
         }
 
@@ -725,23 +713,13 @@ namespace ClassicUO.Game.Scenes
                 allowSelection
                 && obj.Z <= _maxGroundZ
                 && obj.AllowedToDraw
-                && !(ProfileManager.CurrentProfile.UseCircleOfTransparency
+                && !(ProfileManager.CurrentProfile.TransparencyEnabled
                     && obj.TransparentTest(_world.Player.Z + 5)
                     && IsMouseInsideCotCircle())
                 && obj.CheckMouseSelection()
             )
             {
-                if (SelectedObject.Object is GameObject prev)
-                {
-                    if (obj.CalculateDepthZ() >= prev.CalculateDepthZ())
-                    {
-                        SelectedObject.Object = obj;
-                    }
-                }
-                else
-                {
-                    SelectedObject.Object = obj;
-                }
+                SelectedObject.Select(obj);
             }
 
             _renderLists.Add(obj, isTransparent || obj.AlphaHue != byte.MaxValue);
@@ -881,7 +859,7 @@ namespace ClassicUO.Game.Scenes
                         continue;
                     }
 
-                    bool meshCot = ProfileManager.CurrentProfile.UseCircleOfTransparency
+                    bool meshCot = ProfileManager.CurrentProfile.TransparencyEnabled
                         && obj.TransparentTest(_world.Player.Z + 5);
 
                     // Gradient CoT: set alpha on CPU and route to transparent list

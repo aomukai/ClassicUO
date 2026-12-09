@@ -14,7 +14,8 @@ namespace ClassicUO.Game.UI.Gumps
     {
         NONE,
         SPELL,
-        HEALTHBAR
+        HEALTHBAR,
+        SANCTUARY_HEALTHBAR
     }
 
     internal abstract class AnchorableGump : Gump

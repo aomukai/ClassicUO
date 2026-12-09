@@ -124,7 +124,8 @@ namespace ClassicUO.Game.Map
             unsafe
             {
                 blockIndex.MapFile.Seek((long)blockIndex.MapAddress, System.IO.SeekOrigin.Begin);
-                return blockIndex.MapFile.Read<MapBlock>().Cells[(my << 3) + mx].Z;
+                sbyte z = blockIndex.MapFile.Read<MapBlock>().Cells[(my << 3) + mx].Z;
+                return Index == 1 ? Sanctuary.BucsShipyardLayout.GroundZ(x, y, z) : z;
             }
         }
 

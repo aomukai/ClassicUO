@@ -74,7 +74,9 @@ namespace ClassicUO.IO.Audio
             }
         }
 
-        public bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundState.Playing && DurationTime > curTime;
+        public bool IsPlaying(uint curTime, bool waitForBuffer = false) =>
+            SoundInstance != null && SoundInstance.State == SoundState.Playing
+            && (DurationTime > curTime || waitForBuffer && SoundInstance.PendingBufferCount > 0);
 
         public int CompareTo(Sound other)
         {

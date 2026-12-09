@@ -13,6 +13,7 @@ namespace ClassicUO.Game.UI
     internal class Tooltip
     {
         private uint _hash;
+        private NotorietyFlag _nameNotoriety;
         private uint _lastHoverTime;
         private int _maxWidth;
         private RenderedText _renderedText;
@@ -29,10 +30,15 @@ namespace ClassicUO.Game.UI
 
         public bool Draw(UltimaBatcher2D batcher, int x, int y)
         {
-            if (SerialHelper.IsValid(Serial) && _world.OPL.TryGetRevision(Serial, out uint revision) && _hash != revision)
+            if (SerialHelper.IsValid(Serial) && _world.OPL.TryGetRevision(Serial, out uint revision))
             {
-                _hash = revision;
-                Text = ReadProperties(Serial, out _textHTML);
+                var nameNotoriety = _world.Mobiles.Get(Serial)?.NameNotoriety ?? 0;
+                if (_hash != revision || _nameNotoriety != nameNotoriety)
+                {
+                    _hash = revision;
+                    _nameNotoriety = nameNotoriety;
+                    Text = ReadProperties(Serial, out _textHTML);
+                }
             }
 
             if (string.IsNullOrEmpty(Text))
@@ -203,6 +209,7 @@ namespace ClassicUO.Game.UI
                     _maxWidth = 0;
                     Serial = serial;
                     _hash = revision2;
+                    _nameNotoriety = _world.Mobiles.Get(serial)?.NameNotoriety ?? 0;
                     Text = ReadProperties(serial, out _textHTML);
 
                     _lastHoverTime = (uint) (Time.Ticks + (ProfileManager.CurrentProfile != null ? ProfileManager.CurrentProfile.TooltipDelayBeforeDisplay : 250));
@@ -218,7 +225,8 @@ namespace ClassicUO.Game.UI
             string result = null;
             htmltext = string.Empty;
 
-            if (SerialHelper.IsValid(serial) && _world.OPL.TryGetNameAndData(serial, out string name, out string data))
+            if (SerialHelper.IsValid(serial)
+                && _world.OPL.TryGetNameAndData(serial, out string name, out string data, out uint? nameColor))
             {
                 ValueStringBuilder sbHTML = new ValueStringBuilder();
                 {
@@ -228,7 +236,7 @@ namespace ClassicUO.Game.UI
                         {
                             if (SerialHelper.IsItem(serial))
                             {
-                                sbHTML.Append("<basefont color=\"yellow\">");
+                                sbHTML.Append(nameColor is uint rgb ? $"<basefont color=#{rgb:X6}>" : "<basefont color=\"yellow\">");
                                 hasStartColor = true;
                             }
                             else
@@ -237,7 +245,7 @@ namespace ClassicUO.Game.UI
 
                                 if (mob != null)
                                 {
-                                    sbHTML.Append(Notoriety.GetHTMLHue(mob.NotorietyFlag));
+                                    sbHTML.Append(Notoriety.GetHTMLHue(mob.NameNotoriety));
                                     hasStartColor = true;
                                 }
                             }

@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ClassicUO.Assets;
 using ClassicUO.Configuration.Json;
 using Microsoft.Xna.Framework;
 
@@ -21,6 +22,8 @@ namespace ClassicUO.Configuration
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
     }
+
+    internal enum DialogueTypeface { Blackletter, Classic, Book }
 
     internal sealed class Settings
     {
@@ -49,6 +52,41 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("clientversion")] public string ClientVersion { get; set; } = string.Empty;
 
         [JsonPropertyName("lang")] public string Language { get; set; } = "";
+        [JsonPropertyName("sanctuary_speech_enabled")] public bool SanctuarySpeechEnabled { get; set; } = true;
+        [JsonPropertyName("sanctuary_speech_volume")] public int SanctuarySpeechVolume { get; set; } = 100;
+        [JsonPropertyName("sanctuary_book_dialogue_font"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool LegacyBookDialogueFont { get; set; }
+
+        [JsonPropertyName("sanctuary_dialogue_typeface"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DialogueTypeface? SelectedDialogueTypeface { get; set; }
+
+        [JsonIgnore]
+        public DialogueTypeface DialogueFont
+        {
+            get => SelectedDialogueTypeface switch
+            {
+                DialogueTypeface.Classic => DialogueTypeface.Classic,
+                DialogueTypeface.Book => DialogueTypeface.Book,
+                null when LegacyBookDialogueFont => DialogueTypeface.Book,
+                _ => DialogueTypeface.Blackletter
+            };
+            set
+            {
+                SelectedDialogueTypeface = value;
+                LegacyBookDialogueFont = false;
+            }
+        }
+
+        public byte ResolveDialogueFont(FontsLoader fonts)
+        {
+            byte font = DialogueFont switch
+            {
+                DialogueTypeface.Blackletter => FontsLoader.SanctuaryBlackletterFont,
+                DialogueTypeface.Book => FontsLoader.SanctuaryBookFont,
+                _ => 1
+            };
+            return fonts.UnicodeFontExists(font) ? font : (byte)1;
+        }
 
         [JsonPropertyName("lastservernum")] public ushort LastServerNum { get; set; } = 1;
 
@@ -74,6 +112,8 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("login_music")] public bool LoginMusic { get; set; } = true;
 
         [JsonPropertyName("login_music_volume")] public int LoginMusicVolume { get; set; } = 70;
+
+        [JsonPropertyName("sanctuary_classic_midi")] public bool SanctuaryClassicMidi { get; set; }
 
         [JsonPropertyName("fixed_time_step")] public bool FixedTimeStep { get; set; } = true;
 

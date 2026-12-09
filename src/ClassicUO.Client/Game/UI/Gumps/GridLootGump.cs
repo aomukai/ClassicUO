@@ -11,6 +11,7 @@ using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using Microsoft.Xna.Framework;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -19,22 +20,24 @@ namespace ClassicUO.Game.UI.Gumps
         private const int MAX_WIDTH = 300;
         private const int MAX_HEIGHT = 420;
 
-        private static int _lastX = ProfileManager.CurrentProfile.GridLootType == 2 ? 200 : 100;
-        private static int _lastY = 100;
-        private readonly AlphaBlendControl _background;
-        private readonly NiceButton _buttonPrev,
+        private static Point? _lastCorpsePosition;
+        private readonly Control _background;
+        private readonly Control _buttonPrev,
             _buttonNext,
             _setlootbag;
         private readonly Item _corpse;
+        private readonly bool _nearby;
+        private readonly bool _themed;
 
-        private int _currentPage = 1;
         private readonly Label _currentPageLabel;
         private readonly Label _corpseNameLabel;
         private readonly bool _hideIfEmpty;
         private int _pagesCount;
 
-        public GridLootGump(World world, uint local) : base(world, local, 0)
+        public GridLootGump(World world, uint local, bool nearby = false) : base(world, nearby ? 0u : local, 0)
         {
+            _nearby = nearby;
+            _themed = nearby || ClassCombatClient.Enabled;
             _corpse = World.Items.Get(local);
 
             if (_corpse == null)
@@ -58,69 +61,33 @@ namespace ClassicUO.Game.UI.Gumps
                 _hideIfEmpty = true;
             }
 
-            X = _lastX;
-            Y = _lastY;
-
             CanMove = true;
             AcceptMouseInput = true;
             WantUpdateSize = true;
             CanCloseWithRightClick = true;
-            _background = new AlphaBlendControl();
-            //_background.Width = MAX_WIDTH;
-            //_background.Height = MAX_HEIGHT;
-            Add(_background);
+            _background = Add<Control>(_themed
+                ? new SanctuaryBackdrop("character-frame", MAX_WIDTH, 120) { CanCloseWithRightClick = true }
+                : new AlphaBlendControl());
 
             Width = _background.Width;
             Height = _background.Height;
 
-            _setlootbag = new NiceButton(
-                3,
-                Height - 23,
-                100,
-                20,
-                ButtonAction.Activate,
-                ResGumps.SetLootBag
-            )
+            var profile = ProfileManager.CurrentProfile;
+            Point? savedPosition = _nearby ? profile?.NearbyLootPosition : _lastCorpsePosition;
+            Location = savedPosition ?? new Point(profile?.GridLootType == 2 ? 200 : 100, 100);
+            if (_nearby && savedPosition.HasValue)
             {
-                ButtonParameter = 2,
-                IsSelectable = false
-            };
+                SetInScreen();
+            }
 
-            Add(_setlootbag);
-
-            _buttonPrev = new NiceButton(
-                Width - 80,
-                Height - 20,
-                40,
-                20,
-                ButtonAction.Activate,
-                ResGumps.Prev
-            )
-            {
-                ButtonParameter = 0,
-                IsSelectable = false
-            };
-
-            _buttonNext = new NiceButton(
-                Width - 40,
-                Height - 20,
-                40,
-                20,
-                ButtonAction.Activate,
-                ResGumps.Next
-            )
-            {
-                ButtonParameter = 1,
-                IsSelectable = false
-            };
-
+            _setlootbag = Add(FooterButton(ResGumps.SetLootBag, 100, 2));
+            _setlootbag.IsVisible = !_nearby;
+            _buttonPrev = Add(FooterButton(ResGumps.Prev, _themed ? 49 : 40, 0));
+            _buttonNext = Add(FooterButton(ResGumps.Next, _themed ? 49 : 40, 1));
             _buttonNext.IsVisible = _buttonPrev.IsVisible = false;
 
-            Add(_buttonPrev);
-            Add(_buttonNext);
-
             Add(
-                _currentPageLabel = new Label("1", true, 999, align: TEXT_ALIGN_TYPE.TS_CENTER)
+                _currentPageLabel = new Label("1", true, _themed ? (ushort)0x0481 : (ushort)999, align: TEXT_ALIGN_TYPE.TS_CENTER)
                 {
                     X = Width / 2 - 5,
                     Y = Height - 20
@@ -138,46 +105,23 @@ namespace ClassicUO.Game.UI.Gumps
                 {
                     Width = 300,
                     X = 0,
-                    Y = 0
+                    Y = _themed ? 9 : 0
                 }
             );
         }
 
+        private Control FooterButton(string caption, int width, int action) =>
+            _themed ? new SanctuarySheetButton(0, 0, width, caption, () => OnButtonClick(action))
+                : new NiceButton(0, 0, width, 20, ButtonAction.Activate, caption)
+                {
+                    ButtonParameter = action,
+                    IsSelectable = false
+                };
+
         public override void OnButtonClick(int buttonID)
         {
-            if (buttonID == 0)
-            {
-                _currentPage--;
-
-                if (_currentPage <= 1)
-                {
-                    _currentPage = 1;
-                    _buttonPrev.IsVisible = false;
-                }
-
-                _buttonNext.IsVisible = true;
-                ChangePage(_currentPage);
-
-                _currentPageLabel.Text = ActivePage.ToString();
-                _currentPageLabel.X = Width / 2 - _currentPageLabel.Width / 2;
-            }
-            else if (buttonID == 1)
-            {
-                _currentPage++;
-
-                if (_currentPage >= _pagesCount)
-                {
-                    _currentPage = _pagesCount;
-                    _buttonNext.IsVisible = false;
-                }
-
-                _buttonPrev.IsVisible = true;
-
-                ChangePage(_currentPage);
-
-                _currentPageLabel.Text = ActivePage.ToString();
-                _currentPageLabel.X = Width / 2 - _currentPageLabel.Width / 2;
-            }
+            if (buttonID is 0 or 1)
+                ShowPage(ActivePage + (buttonID == 0 ? -1 : 1));
             else if (buttonID == 2)
             {
                 GameActions.Print(World, ResGumps.TargetContainerToGrabItemsInto);
@@ -187,6 +131,15 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 base.OnButtonClick(buttonID);
             }
+        }
+
+        private void ShowPage(int page)
+        {
+            ChangePage(System.Math.Clamp(page, 1, _pagesCount));
+            _buttonPrev.IsVisible = ActivePage > 1;
+            _buttonNext.IsVisible = ActivePage < _pagesCount;
+            _currentPageLabel.IsVisible = !_themed || _pagesCount > 1;
+            _currentPageLabel.Text = _themed ? $"{ActivePage} / {_pagesCount}" : ActivePage.ToString();
         }
 
         protected override void UpdateContents()
@@ -212,11 +165,10 @@ namespace ClassicUO.Game.UI.Gumps
 
             for (int displayGroup = 0; displayGroup < 2; displayGroup++)
             {
-                for (LinkedObject i = _corpse.Items; i != null; i = i.Next)
+                foreach (Item it in LootItems())
                 {
-                    Item it = (Item)i;
 
-                    if (!ItemBelongsToGroup(it, displayGroup) || !it.IsLootable)
+                    if (it.IsDestroyed || !ItemBelongsToGroup(it, displayGroup) || !it.IsLootable)
                     {
                         continue;
                     }
@@ -258,32 +210,40 @@ namespace ClassicUO.Game.UI.Gumps
 
             _background.Width = MAX_WIDTH;
 
-            if (ActivePage <= 1)
-            {
-                ActivePage = 1;
-                _buttonNext.IsVisible = _pagesCount > 1;
-                _buttonPrev.IsVisible = false;
-            }
-            else if (ActivePage >= _pagesCount)
-            {
-                ActivePage = _pagesCount;
-                _buttonNext.IsVisible = false;
-                _buttonPrev.IsVisible = _pagesCount > 1;
-            }
-            else if (ActivePage > 1 && ActivePage < _pagesCount)
-            {
-                _buttonNext.IsVisible = true;
-                _buttonPrev.IsVisible = true;
-            }
+            ShowPage(ActivePage);
 
             if (count == 0)
             {
-                GameActions.Print(World, ResGumps.CorpseIsEmpty);
-                Dispose();
+                if (!_nearby)
+                {
+                    GameActions.Print(World, ResGumps.CorpseIsEmpty);
+                    Dispose();
+                }
             }
             else if (_hideIfEmpty && !IsVisible)
             {
                 IsVisible = true;
+            }
+        }
+
+        private IEnumerable<Item> LootItems()
+        {
+            if (_nearby)
+            {
+                foreach (uint serial in ClassLootClient.Items)
+                {
+                    if (World.Items.Get(serial) is Item item && !item.IsDestroyed)
+                    {
+                        yield return item;
+                    }
+                }
+            }
+            else
+            {
+                for (LinkedObject i = _corpse.Items; i != null; i = i.Next)
+                {
+                    yield return (Item)i;
+                }
             }
         }
 
@@ -296,8 +256,22 @@ namespace ClassicUO.Game.UI.Gumps
                 return group == 0;
         }
 
+        protected override void OnDragEnd(int x, int y)
+        {
+            base.OnDragEnd(x, y);
+
+            if (_nearby && ProfileManager.CurrentProfile is { } profile)
+            {
+                profile.NearbyLootPosition = Location;
+            }
+        }
+
         public override void Dispose()
         {
+            if (_nearby)
+            {
+                ClassLootClient.Close();
+            }
             if (_corpse != null)
             {
                 if (_corpse == SelectedObject.CorpseObject)
@@ -306,8 +280,10 @@ namespace ClassicUO.Game.UI.Gumps
                 }
             }
 
-            _lastX = X;
-            _lastY = Y;
+            if (!_nearby && _corpse != null)
+            {
+                _lastCorpsePosition = Location;
+            }
 
             base.Dispose();
         }
@@ -320,6 +296,8 @@ namespace ClassicUO.Game.UI.Gumps
             }
 
             base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
+            if (_themed)
+                return true;
             float layerDepth = layerDepthRef;
 
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0);
@@ -344,7 +322,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Update()
         {
-            if (_corpse == null || _corpse.IsDestroyed || _corpse.OnGround && _corpse.Distance > 3)
+            if (_nearby ? !ClassLootClient.Open : _corpse == null || _corpse.IsDestroyed || _corpse.OnGround && _corpse.Distance > 3)
             {
                 Dispose();
 
@@ -371,14 +349,12 @@ namespace ClassicUO.Game.UI.Gumps
             Width = _background.Width;
             Height = _background.Height;
 
-            _buttonPrev.X = Width - 80;
-            _buttonPrev.Y = Height - 23;
-            _buttonNext.X = Width - 40;
-            _buttonNext.Y = Height - 20;
-            _setlootbag.X = 3;
-            _setlootbag.Y = Height - 23;
-            _currentPageLabel.X = Width / 2 - 5;
-            _currentPageLabel.Y = Height - 20;
+            _buttonPrev.X = Width - (_themed ? 115 : 80);
+            _buttonNext.X = Width - (_themed ? 61 : 40);
+            _buttonPrev.Y = _buttonNext.Y = _setlootbag.Y = Height - (_themed ? 36 : 23);
+            _setlootbag.X = _themed ? 12 : 3;
+            _currentPageLabel.X = (Width - _currentPageLabel.Width) / 2;
+            _currentPageLabel.Y = Height - (_themed ? 31 : 20);
 
             _corpseNameLabel.Text = GetCorpseName();
 
@@ -409,7 +385,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private string GetCorpseName()
         {
-            return _corpse.Name?.Length > 0 ? _corpse.Name : "a corpse";
+            return _nearby ? $"Nearby loot ({ClassLootClient.Items.Count})" : _corpse.Name?.Length > 0 ? _corpse.Name : "a corpse";
         }
 
         private class GridLootItem : Control
@@ -451,13 +427,17 @@ namespace ClassicUO.Game.UI.Gumps
 
                 Add(amount);
 
-                amount.IsVisible = amount.IsEnabled = amount.MaxValue > 1;
+                amount.IsVisible = amount.IsEnabled = !_gump._nearby && amount.MaxValue > 1;
 
-                AlphaBlendControl background = new AlphaBlendControl();
-                background.Y = 15;
-                background.Width = size;
-                background.Height = size;
-                Add(background);
+                if (gump._themed)
+                {
+                    Add(new Line(0, 15, size, size, 0xFF486581) { AcceptMouseInput = false });
+                    Add(new Line(1, 16, size - 2, size - 2, 0xFF242B3B) { AcceptMouseInput = false });
+                }
+                else
+                {
+                    Add(new AlphaBlendControl { Y = 15, Width = size, Height = size });
+                }
 
                 _hit = new HitBox(0, 15, size, size, null, 0f);
                 Add(_hit);
@@ -469,38 +449,49 @@ namespace ClassicUO.Game.UI.Gumps
 
                 _hit.MouseUp += (sender, e) =>
                 {
-                    if (e.Button == MouseButtonType.Left)
+                    if (e.Button == MouseButtonType.Left
+                        && _gump.World.Items.Get(LocalSerial) is Item { IsDestroyed: false } current)
                     {
-                        GameActions.GrabItem(_gump.World, item, (ushort)amount.Value);
+                        if (_gump._nearby)
+                        {
+                            ClassLootClient.Take(current.Serial);
+                        }
+                        else
+                        {
+                            GameActions.GrabItem(_gump.World, current, (ushort)amount.Value);
+                        }
                     }
                 };
 
-                Width = background.Width;
-                Height = background.Height + 15;
+                Width = size;
+                Height = size + 15;
 
                 WantUpdateSize = false;
             }
 
             public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
             {
+                if (IsDisposed)
+                {
+                    return false;
+                }
+
+                // Recall or item pickup can remove the item before the loot list refreshes.
+                if (_gump.World.Items.Get(LocalSerial) is not Item { IsDestroyed: false } item)
+                {
+                    _gump.RequestUpdateContents();
+                    return false;
+                }
+
                 base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
                 float layerDepth = layerDepthRef;
 
-                Item item = _gump.World.Items.Get(LocalSerial);
+                Vector3 hueVector = ShaderHueTranslator.GetHueVector(item.Hue, item.ItemData.IsPartialHue, 1f);
+                ref readonly var artInfo = ref Client.Game.UO.Arts.GetArt(item.DisplayedGraphic);
 
-                Vector3 hueVector;
-
-                if (item != null)
+                if (artInfo.Texture != null)
                 {
-                    ref readonly var artInfo = ref Client.Game.UO.Arts.GetArt(item.DisplayedGraphic);
-
                     var rect = Client.Game.UO.Arts.GetRealArtBounds(item.DisplayedGraphic);
-
-                    hueVector = ShaderHueTranslator.GetHueVector(
-                        item.Hue,
-                        item.ItemData.IsPartialHue,
-                        1f
-                    );
 
                     Point originalSize = new Point(_hit.Width, _hit.Height);
                     Point point = new Point();
@@ -544,12 +535,6 @@ namespace ClassicUO.Game.UI.Gumps
                     );
                 }
 
-                hueVector = ShaderHueTranslator.GetHueVector(
-                    item.Hue,
-                    item.ItemData.IsPartialHue,
-                    1f
-                );
-                
                 renderLists.AddGumpNoAtlas(
                     batcher =>
                     {

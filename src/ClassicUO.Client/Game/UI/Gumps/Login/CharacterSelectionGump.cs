@@ -146,7 +146,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
                     X = 586, Y = 445, ButtonAction = ButtonAction.Activate
                 },
                 1
-            );
+            ).SetTooltip("Quit");
 
             Add
             (
@@ -155,7 +155,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
                     X = 610, Y = 445, ButtonAction = ButtonAction.Activate
                 },
                 1
-            );
+            ).SetTooltip("Enter world");
 
             AcceptKeyboardInput = true;
             ChangePage(1);
@@ -206,7 +206,7 @@ namespace ClassicUO.Game.UI.Gumps.Login
                     break;
 
                 case Buttons.Prev:
-                    loginScene.StepBack();
+                    GameScene.QuitToDesktop();
 
                     break;
             }

@@ -1,785 +1,174 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using ClassicUO.Configuration;
+using ClassicUO.Assets;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
-using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Input;
-using ClassicUO.Assets;
-using ClassicUO.Renderer;
 using ClassicUO.Utility;
-using ClassicUO.Renderer.Gumps;
-using ClassicUO.Utility.Logging;
+using Sanctuary;
 
 namespace ClassicUO.Game.UI.Gumps.CharCreation
 {
-    internal class CreateCharAppearanceGump : Gump
+    internal sealed class CreateCharAppearanceGump : Gump
     {
-        struct CharacterInfo
+        private const int Columns = 5, PerPage = Columns * 3;
+        private const int PageCount = (AppearanceTemplates.PerGroup + PerPage - 1) / PerPage;
+        private readonly CharCreationGump _owner;
+        private readonly int[] _selection = new int[AppearanceTemplates.GroupCount];
+        private RaceType _race = RaceType.HUMAN;
+        private bool _female;
+        private int _page;
+
+        public CreateCharAppearanceGump(World world, CharCreationGump owner) : base(world, 0, 0)
         {
-            public bool IsFemale;
-            public RaceType Race;
+            _owner = owner;
+            Width = 640;
+            Height = 480;
+            WantUpdateSize = false;
+            Build();
         }
 
-        private PlayerMobile _character;
-        private CharacterInfo _characterInfo;
-        private readonly Button _humanRadio, _elfRadio, _gargoyleRadio;
-        private readonly Button _maleRadio, _femaleRadio;
-        private Combobox _hairCombobox, _facialCombobox;
-        private Label _hairLabel, _facialLabel;
-        private readonly StbTextBox _nameTextBox;
-        private PaperDollInteractable _paperDoll;
-        private readonly Button _nextButton;
-        private readonly Dictionary<Layer, Tuple<int, ushort>> CurrentColorOption = new Dictionary<Layer, Tuple<int, ushort>>();
-        private readonly Dictionary<Layer, int> CurrentOption = new Dictionary<Layer, int>
+        private int Group => ((int)_race - 1) * 2 + (_female ? 1 : 0);
+        internal ushort TemplateId => AppearanceTemplates.IdAt((byte)_race, _female, _selection[Group]);
+        internal bool IsFemale => _female;
+        internal PortraitLook Appearance => Look(TemplateId);
+
+        private static PortraitLook Look(ushort id)
         {
-            {
-                Layer.Hair, 1
-            },
-            {
-                Layer.Beard, 0
-            }
-        };
-
-        public CreateCharAppearanceGump(World world) : base(world, 0, 0)
-        {
-            Add
-            (
-                new ResizePic(0x0E10)
-                {
-                    X = 82, Y = 125, Width = 151, Height = 310
-                },
-                1
-            );
-
-            Add(new GumpPic(280, 53, 0x0709, 0), 1);
-            Add(new GumpPic(240, 73, 0x070A, 0), 1);
-
-            Add
-            (
-                new GumpPicTiled
-                (
-                    248,
-                    73,
-                    215,
-                    16,
-                    0x070B
-                ),
-                1
-            );
-
-            Add(new GumpPic(463, 73, 0x070C, 0), 1);
-            Add(new GumpPic(238, 98, 0x0708, 0), 1);
-
-            Add
-            (
-                new ResizePic(0x0E10)
-                {
-                    X = 475, Y = 125, Width = 151, Height = 310
-                },
-                1
-            );
-
-            // Male/Female Radios
-            Add
-            (
-                _maleRadio = new Button((int)Buttons.MaleButton, 0x0768, 0x0767)
-                {
-                    X = 425, Y = 435, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                _femaleRadio = new Button((int)Buttons.FemaleButton, 0x0768, 0x0767)
-                {
-                    X = 425, Y = 455, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                new Button((int) Buttons.MaleButton, 0x0710, 0x0712, 0x0711)
-                {
-                    X = 445, Y = 435, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                new Button((int) Buttons.FemaleButton, 0x070D, 0x070F, 0x070E)
-                {
-                    X = 445, Y = 455, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                _nameTextBox = new StbTextBox
-                (
-                    5,
-                    16,
-                    200,
-                    false,
-                    hue: 1,
-                    style: FontStyle.Fixed
-                )
-                {
-                    X = 257, Y = 65, Width = 200, Height = 20
-                    //ValidationRules = (uint) (TEXT_ENTRY_RULES.LETTER | TEXT_ENTRY_RULES.SPACE)
-                },
-                1
-            );
-
-            // Races
-            Add
-            (
-                _humanRadio = new Button((int)Buttons.HumanButton, 0x0768, 0x0767)
-                {
-                    X = 180, Y = 435, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                new Button((int) Buttons.HumanButton, 0x0702, 0x0704, 0x0703)
-                {
-                    X = 200, Y = 435, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                _elfRadio = new Button((int)Buttons.ElfButton, 0x0768, 0x0767, 0x0768)
-                {
-                    X = 180, Y = 455, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                new Button((int) Buttons.ElfButton, 0x0705, 0x0707, 0x0706)
-                {
-                    X = 200, Y = 455, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            if (Client.Game.UO.Version >= ClientVersion.CV_60144)
-            {
-                Add
-                (
-                    _gargoyleRadio = new Button((int)Buttons.GargoyleButton, 0x0768, 0x0767)
-                    {
-                        X = 60, Y = 435, ButtonAction = ButtonAction.Activate
-                    },
-                    1
-                );
-
-                Add
-                (
-                    new Button((int) Buttons.GargoyleButton, 0x07D3, 0x07D5, 0x07D4)
-                    {
-                        X = 80, Y = 435, ButtonAction = ButtonAction.Activate
-                    },
-                    1
-                );
-            }
-
-            // Prev/Next
-            Add
-            (
-                new Button((int) Buttons.Prev, 0x15A1, 0x15A3, 0x15A2)
-                {
-                    X = 586, Y = 445, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            Add
-            (
-                _nextButton = new Button((int) Buttons.Next, 0x15A4, 0x15A6, 0x15A5)
-                {
-                    X = 610, Y = 445, ButtonAction = ButtonAction.Activate
-                },
-                1
-            );
-
-            _maleRadio.IsClicked = true;
-            _humanRadio.IsClicked = true;
-            _characterInfo.IsFemale = false;
-            _characterInfo.Race = RaceType.HUMAN;
-
-            HandleGenreChange();
-            HandleRaceChanged();
+            if (!AppearanceTemplates.TryGet(id, out var entry))
+                throw new ArgumentOutOfRangeException(nameof(id));
+            return new((RaceType)entry.Race, entry.Female, 0,
+                entry.Skin, entry.Hair, entry.HairHue, entry.Beard, entry.BeardHue, entry.Id);
         }
 
-        private void CreateCharacter(bool isFemale, RaceType race)
+        private void SelectBody(RaceType race, bool female)
         {
-            if (_character == null)
-            {
-                _character = new PlayerMobile(World, 1);
-                World.Mobiles.Add(_character);
-            }
-
-            LinkedObject first = _character.Items;
-
-            while (first != null)
-            {
-                LinkedObject next = first.Next;
-
-                World.RemoveItem((Item) first, true);
-
-                first = next;
-            }
-
-            _character.Clear();
-            _character.Race = race;
-            _character.IsFemale = isFemale;
-
-            if (isFemale)
-            {
-                _character.Flags |= Flags.Female;
-            }
-            else
-            {
-                _character.Flags &= ~Flags.Female;
-            }
-
-            switch (race)
-            {
-                case RaceType.GARGOYLE:
-                    _character.Graphic = isFemale ? (ushort) 0x029B : (ushort) 0x029A;
-
-                    Item it = CreateItem(0x4001, CurrentColorOption[Layer.Shirt].Item2, Layer.Robe);
-
-                    _character.PushToBack(it);
-
-                    break;
-
-                case RaceType.ELF when isFemale:
-                    _character.Graphic = 0x025E;
-                    it = CreateItem(0x1710, 0x0384, Layer.Shoes);
-                    _character.PushToBack(it);
-
-                    it = CreateItem(0x1531, CurrentColorOption[Layer.Pants].Item2, Layer.Skirt);
-
-                    _character.PushToBack(it);
-
-                    it = CreateItem(0x1518, CurrentColorOption[Layer.Shirt].Item2, Layer.Shirt);
-
-                    _character.PushToBack(it);
-
-                    break;
-
-                case RaceType.ELF:
-                    _character.Graphic = 0x025D;
-                    it = CreateItem(0x1710, 0x0384, Layer.Shoes);
-                    _character.PushToBack(it);
-
-                    it = CreateItem(0x152F, CurrentColorOption[Layer.Pants].Item2, Layer.Pants);
-
-                    _character.PushToBack(it);
-
-                    it = CreateItem(0x1518, CurrentColorOption[Layer.Shirt].Item2, Layer.Shirt);
-
-                    _character.PushToBack(it);
-
-                    break;
-
-                default:
-
-                {
-                    if (isFemale)
-                    {
-                        _character.Graphic = 0x0191;
-                        it = CreateItem(0x1710, 0x0384, Layer.Shoes);
-                        _character.PushToBack(it);
-
-                        it = CreateItem(0x1531, CurrentColorOption[Layer.Pants].Item2, Layer.Pants);
-
-                        _character.PushToBack(it);
-
-                        it = CreateItem(0x1518, CurrentColorOption[Layer.Shirt].Item2, Layer.Shirt);
-
-                        _character.PushToBack(it);
-                    }
-                    else
-                    {
-                        _character.Graphic = 0x0190;
-                        it = CreateItem(0x1710, 0x0384, Layer.Shoes);
-                        _character.PushToBack(it);
-
-                        it = CreateItem(0x152F, CurrentColorOption[Layer.Pants].Item2, Layer.Pants);
-
-                        _character.PushToBack(it);
-
-                        it = CreateItem(0x1518, CurrentColorOption[Layer.Shirt].Item2, Layer.Shirt);
-
-                        _character.PushToBack(it);
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        private void UpdateEquipments()
-        {
-            RaceType race = _characterInfo.Race;
-            Layer layer;
-            CharacterCreationValues.ComboContent content;
-
-            _character.Hue = CurrentColorOption[Layer.Invalid].Item2;
-
-            if (!_characterInfo.IsFemale && race != RaceType.ELF)
-            {
-                layer = Layer.Beard;
-                content = CharacterCreationValues.GetFacialHairComboContent(race);
-
-                Item iti = CreateItem(content.GetGraphic(CurrentOption[layer]), CurrentColorOption[layer].Item2, layer);
-
-                _character.PushToBack(iti);
-            }
-
-            layer = Layer.Hair;
-            content = CharacterCreationValues.GetHairComboContent(_characterInfo.IsFemale, race);
-
-            Item it = CreateItem(content.GetGraphic(CurrentOption[layer]), CurrentColorOption[layer].Item2, layer);
-
-            _character.PushToBack(it);
-        }
-
-        private void HandleRaceChanged()
-        {
-            CurrentColorOption.Clear();
-            HandleGenreChange();
-            RaceType race = _characterInfo.Race;
-            CharacterListFlags flags = World.ClientFeatures.Flags;
-            LockedFeatureFlags locks = World.ClientLockedFeatures.Flags;
-
-            bool allowElf = (flags & CharacterListFlags.CLF_ELVEN_RACE) != 0 && locks.HasFlag(LockedFeatureFlags.ML);
-            bool allowGarg = locks.HasFlag(LockedFeatureFlags.SA);
-
-            if (race == RaceType.ELF && !allowElf)
-            {
-                _nextButton.IsEnabled = false;
-                _nextButton.Hue = 944;
-            }
-            else if (race == RaceType.GARGOYLE && !allowGarg)
-            {
-                _nextButton.IsEnabled = false;
-                _nextButton.Hue = 944;
-            }
-            else
-            {
-                _nextButton.IsEnabled = true;
-                _nextButton.Hue = 0;
-            }
-        }
-
-        private void HandleGenreChange()
-        {
-            RaceType race = _characterInfo.Race;
-
-            CurrentOption[Layer.Beard] = 0;
-            CurrentOption[Layer.Hair] = 1;
-
-            if (_paperDoll != null)
-            {
-                Remove(_paperDoll);
-            }
-
-            if (_hairCombobox != null)
-            {
-                Remove(_hairCombobox);
-                Remove(_hairLabel);
-            }
-
-            if (_facialCombobox != null)
-            {
-                Remove(_facialCombobox);
-                Remove(_facialLabel);
-            }
-
-            foreach (CustomColorPicker customPicker in Children.OfType<CustomColorPicker>().ToList())
-            {
-                Remove(customPicker);
-            }
-
-            // Hair
-            CharacterCreationValues.ComboContent content = CharacterCreationValues.GetHairComboContent(_characterInfo.IsFemale, race);
-
-            bool isAsianLang = string.Compare(Settings.GlobalSettings.Language, "CHT", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "KOR", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                string.Compare(Settings.GlobalSettings.Language, "JPN", StringComparison.InvariantCultureIgnoreCase) == 0;
-
-            bool unicode = isAsianLang;
-            byte font = (byte)(isAsianLang ? 3 : 9);
-            ushort hue = (ushort)(isAsianLang ? 0xFFFF : 0);
-
-            Add
-            (
-                _hairLabel = new Label(Client.Game.UO.FileManager.Clilocs.GetString(race == RaceType.GARGOYLE ? 1112309 : 3000121), unicode, hue, font: font)
-                {
-                    X = 98, Y = 140
-                },
-                1
-            );
-
-            Add
-            (
-                _hairCombobox = new Combobox
-                (
-                    97,
-                    155,
-                    120,
-                    content.Labels,
-                    CurrentOption[Layer.Hair]
-                ),
-                1
-            );
-
-            _hairCombobox.OnOptionSelected += Hair_OnOptionSelected;
-
-            // Facial Hair
-            if (!_characterInfo.IsFemale && race != RaceType.ELF)
-            {
-                content = CharacterCreationValues.GetFacialHairComboContent(race);
-
-                Add
-                (
-                    _facialLabel = new Label(Client.Game.UO.FileManager.Clilocs.GetString(race == RaceType.GARGOYLE ? 1112511 : 3000122), unicode, hue, font: font)
-                    {
-                        X = 98, Y = 184
-                    },
-                    1
-                );
-
-                Add
-                (
-                    _facialCombobox = new Combobox
-                    (
-                        97,
-                        199,
-                        120,
-                        content.Labels,
-                        CurrentOption[Layer.Beard]
-                    ),
-                    1
-                );
-
-                _facialCombobox.OnOptionSelected += Facial_OnOptionSelected;
-            }
-            else
-            {
-                _facialCombobox = null;
-                _facialLabel = null;
-            }
-
-            // Skin
-            ushort[] pallet = CharacterCreationValues.GetSkinPallet(race);
-
-            AddCustomColorPicker
-            (
-                489,
-                141,
-                pallet,
-                Layer.Invalid,
-                3000183,
-                8,
-                pallet.Length >> 3
-            );
-
-            // Shirt Color
-            AddCustomColorPicker
-            (
-                489,
-                183,
-                null,
-                Layer.Shirt,
-                3000440,
-                10,
-                20
-            );
-
-            // Pants Color
-            if (race != RaceType.GARGOYLE)
-            {
-                AddCustomColorPicker
-                (
-                    489,
-                    225,
-                    null,
-                    Layer.Pants,
-                    3000441,
-                    10,
-                    20
-                );
-            }
-
-            // Hair
-            pallet = CharacterCreationValues.GetHairPallet(race);
-
-            AddCustomColorPicker
-            (
-                489,
-                267,
-                pallet,
-                Layer.Hair,
-                race == RaceType.GARGOYLE ? 1112322 : 3000184,
-                8,
-                pallet.Length >> 3
-            );
-
-            if (!_characterInfo.IsFemale && race != RaceType.ELF)
-            {
-                // Facial
-                pallet = CharacterCreationValues.GetHairPallet(race);
-
-                AddCustomColorPicker
-                (
-                    489,
-                    309,
-                    pallet,
-                    Layer.Beard,
-                    race == RaceType.GARGOYLE ? 1112512 : 3000446,
-                    8,
-                    pallet.Length >> 3
-                );
-            }
-
-            CreateCharacter(_characterInfo.IsFemale, race);
-
-            UpdateEquipments();
-
-            Add
-            (
-                _paperDoll = new PaperDollInteractable(262, 135, _character, new PaperDollGump(World))
-                {
-                    AcceptMouseInput = false
-                },
-                1
-            );
-
-            _paperDoll.RequestUpdate();
-        }
-
-        private void AddCustomColorPicker
-        (
-            int x,
-            int y,
-            ushort[] pallet,
-            Layer layer,
-            int clilocLabel,
-            int rows,
-            int columns
-        )
-        {
-            CustomColorPicker colorPicker;
-
-            Add
-            (
-                colorPicker = new CustomColorPicker
-                (
-                    this,
-                    layer,
-                    clilocLabel,
-                    pallet,
-                    rows,
-                    columns
-                )
-                {
-                    X = x, Y = y
-                },
-                1
-            );
-
-            if (!CurrentColorOption.ContainsKey(layer))
-            {
-                CurrentColorOption[layer] = new Tuple<int, ushort>(0, colorPicker.HueSelected);
-            }
-            else
-            {
-                colorPicker.SetSelectedIndex(CurrentColorOption[layer].Item1);
-            }
-
-            colorPicker.ColorSelected += ColorPicker_ColorSelected;
-        }
-
-        private void ColorPicker_ColorSelected(object sender, ColorSelectedEventArgs e)
-        {
-            if (e.SelectedIndex == 0xFFFF)
-            {
+            if (_race == race && _female == female)
                 return;
-            }
+            _race = race;
+            _female = female;
+            _page = _selection[Group] / PerPage;
+            Build();
+        }
 
-            CurrentColorOption[e.Layer] = new Tuple<int, ushort>(e.SelectedIndex, e.SelectedHue);
+        private void ShowPage(int page)
+        {
+            if (page < 0 || page >= PageCount)
+                return;
+            _page = page;
+            Build();
+        }
 
-            if (e.Layer != Layer.Invalid)
+        private void Build()
+        {
+            Clear();
+            CharCreationGump.Frame(this, "Choose thy appearance");
+            Text("Race", 53, 103);
+            bool elfEnabled = (World.ClientFeatures.Flags & CharacterListFlags.CLF_ELVEN_RACE) != 0
+                && World.ClientLockedFeatures.Flags.HasFlag(LockedFeatureFlags.ML);
+            bool gargoyleEnabled = Client.Game.UO.Version >= ClientVersion.CV_60144
+                && World.ClientLockedFeatures.Flags.HasFlag(LockedFeatureFlags.SA);
+            Button(143, 96, 80, "Human", () => SelectBody(RaceType.HUMAN, _female), _race == RaceType.HUMAN);
+            if (elfEnabled)
+                Button(228, 96, 72, "Elf", () => SelectBody(RaceType.ELF, _female), _race == RaceType.ELF);
+            if (gargoyleEnabled)
+                Button(305, 96, 79, "Gargoyle", () => SelectBody(RaceType.GARGOYLE, _female), _race == RaceType.GARGOYLE);
+            Text("Sex", 53, 141);
+            Button(143, 134, 113, "Male", () => SelectBody(_race, false), !_female);
+            Button(271, 134, 113, "Female", () => SelectBody(_race, true), _female);
+
+            int offset = _page * PerPage;
+            int count = Math.Min(PerPage, AppearanceTemplates.PerGroup - offset);
+            for (int i = 0; i < count; i++)
             {
-                Item item;
-
-                if (_character.Race == RaceType.GARGOYLE && e.Layer == Layer.Shirt)
+                int index = offset + i;
+                var look = Look(AppearanceTemplates.IdAt((byte)_race, _female, index));
+                int x = 53 + i % Columns * 66, y = 172 + i / Columns * 64;
+                bool selected = _selection[Group] == index;
+                Add(new Line(x, y, 61, 60, selected ? 0xFF78BCF5u : 0xFF486581u) { AcceptMouseInput = false });
+                Add(new Line(x + 2, y + 2, 57, 56, 0xFF151A21) { AcceptMouseInput = false });
+                Add(new SanctuaryPortrait(() => look, x + 2, y + 2, 57, 56));
+                var tile = Add(new HitBox(x, y, 61, 60, alpha: 0));
+                if (_race == RaceType.GARGOYLE)
+                    tile.SetTooltip(HornDescription(look));
+                tile.MouseUp += (_, args) =>
                 {
-                    item = _character.FindItemByLayer(Layer.Robe);
-                }
-                else
-                {
-                    item = _character.FindItemByLayer(_characterInfo.IsFemale && e.Layer == Layer.Pants ? Layer.Skirt : e.Layer);
-                }
-
-                if (item != null)
-                {
-                    item.Hue = e.SelectedHue;
-                }
+                    if (args.Button != MouseButtonType.Left || !tile.MouseIsOver || _selection[Group] == index)
+                        return;
+                    _selection[Group] = index;
+                    Build();
+                };
             }
-            else
+
+            Button(53, 366, 77, "Previous", () => ShowPage(_page - 1)).IsEnabled = _page > 0;
+            Text($"Page {_page + 1} / {PageCount}", 183, 372);
+            Button(300, 366, 77, "Next", () => ShowPage(_page + 1)).IsEnabled = _page + 1 < PageCount;
+
+            Add(new Line(406, 98, 186, 186, 0xFF567B98) { AcceptMouseInput = false });
+            Add(new Line(408, 100, 182, 182, 0xFF151A21) { AcceptMouseInput = false });
+            Add(new SanctuaryPortrait(() => Appearance, 408, 100, 182, 182));
+            if (_race == RaceType.GARGOYLE)
+                Text(HornDescription(Appearance), 408, 294, 182);
+            Button(53, 407, 85, "Back", () => _owner.StepBack());
+            Button(486, 407, 106, "Continue", _owner.ShowName, true);
+        }
+
+        private static string HornDescription(PortraitLook look)
+        {
+            var hair = CharacterCreationValues.GetHairComboContent(look.Female, look.Race);
+            string title = look.Hair == 0
+                ? "Hornless"
+                : StyleName(hair, look.Hair);
+            if (look.Beard == 0)
+                return title;
+            var facial = CharacterCreationValues.GetFacialHairComboContent(look.Race);
+            string facialStyle = StyleName(facial, look.Beard);
+            return title + "\nFacial horns · " + facialStyle;
+        }
+
+        private static string StyleName(CharacterCreationValues.ComboContent options, ushort graphic)
+        {
+            for (int i = 0; i < options.Labels.Length; i++)
+                if (options.GetGraphic(i) == graphic)
+                    return options.Labels[i];
+            return "";
+        }
+
+        private SanctuarySheetButton Button(int x, int y, int width, string label, Action action, bool primary = false)
+            => Add(new SanctuarySheetButton(x, y, width, label, action, primary));
+
+        private Label Text(string text, int x, int y, int width = 0)
+            => Add(new Label(text, true, 0x0481, maxwidth: width, font: 1) { X = x, Y = y, AcceptMouseInput = false });
+
+        internal PlayerMobile CreateCharacter(string name)
+        {
+            PortraitLook look = Appearance;
+            var player = new PlayerMobile(World, 1)
             {
-                _character.Hue = e.SelectedHue;
-            }
-
-            _paperDoll.RequestUpdate();
+                Name = name, Race = look.Race, IsFemale = look.Female, Graphic = look.Body,
+                Hue = look.Skin, Strength = 30, Dexterity = 30, Intelligence = 30
+            };
+            if (look.Female)
+                player.Flags |= Flags.Female;
+            AddCreationItem(player, Layer.Hair, look.Hair, look.HairHue);
+            AddCreationItem(player, Layer.Beard, look.Beard, look.BeardHue);
+            AddCreationItem(player, Layer.Shirt, 0x1518, 0x059F);
+            AddCreationItem(player, Layer.Pants, 0x152F, 0x0455);
+            return player;
         }
 
-        private void Facial_OnOptionSelected(object sender, int e)
+        private void AddCreationItem(PlayerMobile player, Layer layer, ushort graphic, ushort hue)
         {
-            CurrentOption[Layer.Beard] = e;
-            UpdateEquipments();
-            _paperDoll.RequestUpdate();
-        }
-
-        private void Hair_OnOptionSelected(object sender, int e)
-        {
-            CurrentOption[Layer.Hair] = e;
-            UpdateEquipments();
-            _paperDoll.RequestUpdate();
-        }
-
-        public override void OnButtonClick(int buttonID)
-        {
-            CharCreationGump charCreationGump = UIManager.GetGump<CharCreationGump>();
-
-            switch ((Buttons) buttonID)
-            {
-                case Buttons.FemaleButton:
-                    _femaleRadio.IsClicked = true;
-                    _maleRadio.IsClicked = false;
-                    _characterInfo.IsFemale = true;
-
-                    HandleGenreChange();
-
-                    break;
-
-                case Buttons.MaleButton:
-                    _maleRadio.IsClicked = true;
-                    _femaleRadio.IsClicked = false;
-                    _characterInfo.IsFemale = false;
-
-                    HandleGenreChange();
-
-                    break;
-
-                case Buttons.HumanButton:
-
-                    _characterInfo.Race = RaceType.HUMAN;
-
-                    if (!_humanRadio.IsClicked)
-                    {
-                        _humanRadio.IsClicked = true;
-
-                        if (_elfRadio != null)
-                        {
-                            _elfRadio.IsClicked = false;
-                        }
-
-                        if (_gargoyleRadio != null)
-                        {
-                            _gargoyleRadio.IsClicked = false;
-                        }
-
-                        HandleRaceChanged();
-                    }
-
-                    break;
-
-                case Buttons.ElfButton:
-
-                    _characterInfo.Race = RaceType.ELF;
-
-                    if (!_elfRadio.IsClicked)
-                    {
-                        _elfRadio.IsClicked = true;
-                        _humanRadio.IsClicked = false;
-
-                        if (_gargoyleRadio != null)
-                        {
-                            _gargoyleRadio.IsClicked = false;
-                        }
-
-                        HandleRaceChanged();
-                    }
-
-                    break;
-
-                case Buttons.GargoyleButton:
-
-                    _characterInfo.Race = RaceType.GARGOYLE;
-
-                    if (!_gargoyleRadio.IsClicked)
-                    {
-                        _gargoyleRadio.IsClicked = true;
-                        _elfRadio.IsClicked = false;
-                        _humanRadio.IsClicked = false;
-
-                        HandleRaceChanged();
-                    }
-
-                    break;
-
-                case Buttons.Next:
-                    _character.Name = _nameTextBox.Text;
-
-                    if (ValidateCharacter(_character))
-                    {
-                        charCreationGump.SetCharacter(_character);
-                    }
-
-                    break;
-
-                case Buttons.Prev:
-                    charCreationGump.StepBack();
-
-                    break;
-            }
-
-            base.OnButtonClick(buttonID);
-        }
-
-        private bool ValidateCharacter(PlayerMobile character)
-        {
-            int invalid = Validate(character.Name);
-            if (invalid > 0)
-            {
-                UIManager.GetGump<CharCreationGump>()?.ShowMessage(Client.Game.UO.FileManager.Clilocs.GetString(invalid));
-
-                return false;
-            }
-            
-            Log.Trace($"Creating character '{character.Name}'");
-
-            return true;
+            if (graphic == 0)
+                return;
+            Item item = World.GetOrCreateItem(0x4000_0000 + (uint)layer);
+            item.Graphic = graphic;
+            item.Hue = hue;
+            item.Layer = layer;
+            item.Container = player;
+            player.PushToBack(item);
         }
 
         public static int Validate(string name)
@@ -961,192 +350,5 @@ namespace ClassicUO.Game.UI.Gumps.CharCreation
             "origin"
         };
 
-        private Item CreateItem(int id, ushort hue, Layer layer)
-        {
-            Item existsItem = _character.FindItemByLayer(layer);
-
-            if (existsItem != null)
-            {
-                World.RemoveItem(existsItem, true);
-                _character.Remove(existsItem);
-            }
-
-            if (id == 0)
-            {
-                return null;
-            }
-
-            // This is a workaround to avoid to see naked guy
-            // We are simulating server objects into World.Items map.
-            Item item = World.GetOrCreateItem(0x4000_0000 + (uint) layer); // use layer as unique Serial
-            _character.Remove(item);
-            item.Graphic = (ushort) id;
-            item.Hue = hue;
-            item.Layer = layer;
-            item.Container = _character;
-            //
-
-            return item;
-        }
-
-        private enum Buttons
-        {
-            MaleButton,
-            FemaleButton,
-            HumanButton,
-            ElfButton,
-            GargoyleButton,
-            Prev,
-            Next
-        }
-
-        private class ColorSelectedEventArgs : EventArgs
-        {
-            public ColorSelectedEventArgs(Layer layer, ushort[] pallet, int selectedIndex)
-            {
-                Layer = layer;
-                Pallet = pallet;
-                SelectedIndex = selectedIndex;
-            }
-
-            public Layer Layer { get; }
-
-            private ushort[] Pallet { get; }
-
-            public int SelectedIndex { get; }
-
-            public ushort SelectedHue => Pallet != null && SelectedIndex >= 0 && SelectedIndex < Pallet.Length ? Pallet[SelectedIndex] : (ushort) 0xFFFF;
-        }
-
-        private class CustomColorPicker : Control
-        {
-            //private readonly ColorBox _box;
-            private readonly int _cellH;
-            private readonly int _cellW;
-            private readonly ColorBox _colorPicker;
-            private ColorPickerBox _colorPickerBox;
-            private readonly int _columns, _rows;
-            private int _lastSelectedIndex;
-            private readonly Layer _layer;
-            private readonly ushort[] _pallet;
-            private readonly Gump _gump;
-
-            public CustomColorPicker(Gump gump, Layer layer, int label, ushort[] pallet, int rows, int columns)
-            {
-                _gump = gump;
-                Width = 121;
-                Height = 25;
-                _cellW = 125 / columns;
-                _cellH = 280 / rows;
-                _columns = columns;
-                _rows = rows;
-                _layer = layer;
-                _pallet = pallet;
-
-                bool isAsianLang = string.Compare(Settings.GlobalSettings.Language, "CHT", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                    string.Compare(Settings.GlobalSettings.Language, "KOR", StringComparison.InvariantCultureIgnoreCase) == 0 ||
-                    string.Compare(Settings.GlobalSettings.Language, "JPN", StringComparison.InvariantCultureIgnoreCase) == 0;
-
-                bool unicode = isAsianLang;
-                byte font = (byte)(isAsianLang ? 3 : 9);
-                ushort hue = (ushort)(isAsianLang ? 0xFFFF : 0);
-
-                Add
-                (
-                    new Label(Client.Game.UO.FileManager.Clilocs.GetString(label), unicode, hue, font: font)
-                    {
-                        X = 0,
-                        Y = 0
-                    }
-                );
-
-                Add
-                (
-                    _colorPicker = new ColorBox(121, 23, (ushort) ((pallet?[0] ?? 1) + 1))
-                    {
-                        X = 1,
-                        Y = 15
-                    }
-                );
-
-                _colorPicker.MouseUp += ColorPicker_MouseClick;
-            }
-
-            public ushort HueSelected => _colorPicker.Hue;
-
-            public event EventHandler<ColorSelectedEventArgs> ColorSelected;
-
-            public void SetSelectedIndex(int index)
-            {
-                if (_colorPickerBox != null)
-                {
-                    _colorPickerBox.SelectedIndex = index;
-
-                    SetCurrentHue();
-                }
-            }
-
-            private void SetCurrentHue()
-            {
-                _colorPicker.Hue = _colorPickerBox.SelectedHue;
-                _lastSelectedIndex = _colorPickerBox.SelectedIndex;
-
-                _colorPickerBox.Dispose();
-            }
-
-            private void ColorPickerBoxOnMouseUp(object sender, MouseEventArgs e)
-            {
-                int column = e.X / _cellW;
-                int row = e.Y / _cellH;
-                int selectedIndex = row * _columns + column;
-
-                if (selectedIndex >= 0 && selectedIndex < _colorPickerBox.Hues.Length)
-                {
-                    ColorSelected?.Invoke(this, new ColorSelectedEventArgs(_layer, _colorPickerBox.Hues, selectedIndex));
-                    SetCurrentHue();
-                }
-            }
-
-            private void ColorPicker_MouseClick(object sender, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtonType.Left)
-                {
-                    _colorPickerBox?.Dispose();
-                    _colorPickerBox = null;
-
-                    if (_colorPickerBox == null)
-                    {
-                        _colorPickerBox = new ColorPickerBox
-                        (
-                            _gump.World,
-                            489,
-                            141,
-                            _rows,
-                            _columns,
-                            _cellW,
-                            _cellH,
-                            _pallet
-                        )
-                        {
-                            IsModal = true,
-                            LayerOrder = UILayer.Over,
-                            ModalClickOutsideAreaClosesThisControl = true,
-                            ShowLivePreview = false,
-                            SelectedIndex = _lastSelectedIndex
-                        };
-
-                        UIManager.Add(_colorPickerBox);
-
-                        _colorPickerBox.ColorSelectedIndex += ColorPickerBoxOnColorSelectedIndex;
-                        _colorPickerBox.MouseUp += ColorPickerBoxOnMouseUp;
-                    }
-                }
-            }
-
-            private void ColorPickerBoxOnColorSelectedIndex(object sender, EventArgs e)
-            {
-                ColorSelected?.Invoke(this, new ColorSelectedEventArgs(_layer, _colorPickerBox.Hues, _colorPickerBox.SelectedIndex));
-            }
-        }
     }
 }

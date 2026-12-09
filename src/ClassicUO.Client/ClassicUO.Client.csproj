@@ -28,6 +28,83 @@
 
   <ItemGroup>
     <Folder Include="Properties\" />
+    <Compile Include="../../../../shared/DiabloClass.cs" Link="Sanctuary/DiabloClass.cs" />
+    <Compile Include="../../../../shared/PortraitProtocol.cs" Link="Sanctuary/PortraitProtocol.cs" />
+    <Compile Include="../../../../shared/StoryJournal.cs" Link="Sanctuary/StoryJournal.cs" />
+    <Compile Include="../../../../shared/AppearanceTemplates.cs" Link="Sanctuary/AppearanceTemplates.cs" />
+    <Compile Include="../../../../shared/TradeSkills.cs" Link="Sanctuary/TradeSkills.cs" />
+    <Compile Include="../../../../shared/CombatProtocol.cs" Link="Game/Data/CombatProtocol.cs" />
+    <Compile Include="../../../../shared/ClassAbilities.cs" Link="Game/Data/ClassAbilities.cs" />
+    <Compile Include="../../../../shared/ClassSkillIcons.cs" Link="Game/Data/ClassSkillIcons.cs" />
+    <Content Include="../../../../art/skill-icons/gumps/*.gump" Link="Data/Sanctuary/Gumps/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../../../art/player-ui/*.png" LogicalName="Sanctuary.UI.%(Filename)%(Extension)" />
+    <Content Include="../../../../data/Sanctuary/Localization/*.json" Link="Data/Sanctuary/Localization/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../data/Sanctuary/Voice/**/*.wav" Link="Data/Sanctuary/Voice/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/player-ui/hairstyles/*.jpg" Link="Data/Sanctuary/Hairstyles/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../../../art/player-ui/avatar-templates/*.png" LogicalName="Sanctuary.UI.Templates.%(Filename)%(Extension)" />
+    <Content Include="../../../../art/player-ui/dialogue-font/*.mul;../../../../art/player-ui/dialogue-font/OFL-*.txt"
+             Link="SanctuaryFonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/succubus/succubus.idx;../../../../art/succubus/succubus.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/campaign-bosses/campaign-bosses.idx;../../../../art/campaign-bosses/campaign-bosses.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/summon-bodies/summon-bodies.idx;../../../../art/summon-bodies/summon-bodies.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/druid-forms/druid-forms.idx;../../../../art/druid-forms/druid-forms.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/monster-roles/monster-roles.idx;../../../../art/monster-roles/monster-roles.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/raven/raven.idx;../../../../art/raven/raven.mul"
+             Link="Data/Sanctuary/Animations/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../../../../shared/FlareGraphics.cs" Link="Game/Data/FlareGraphics.cs" />
+    <Compile Include="../../../../shared/DespiseLighting.cs" Link="Game/Data/DespiseLighting.cs" />
+    <Compile Include="../../../../shared/CampGraphics.cs" Link="Game/Data/CampGraphics.cs" />
+    <Compile Include="../../../../shared/BucsShipyardLayout.cs" Link="Game/Data/BucsShipyardLayout.cs" />
+    <Compile Include="../../../../shared/DaggerVillageLayout.cs" Link="Game/Data/DaggerVillageLayout.cs" />
+    <Compile Include="../../../../shared/WorldDecorationGraphics.cs" Link="Game/Data/WorldDecorationGraphics.cs" />
+    <EmbeddedResource Include="../../../../art/world/dagger-isle/village-ground.png" LogicalName="Sanctuary.World.DaggerVillageGround.png" />
+    <EmbeddedResource Include="../../../../art/world/leoric-throne/hall.png" LogicalName="Sanctuary.World.ThroneRoom.png" />
+    <EmbeddedResource Include="../../../../art/world/lazarus-mausoleum/pier-*.png" LogicalName="Sanctuary.World.%(Filename).png" />
+    <EmbeddedResource Include="../../../../art/world/lazarus-mausoleum/chamber.jpg" LogicalName="Sanctuary.World.Mausoleum.jpg" />
+    <EmbeddedResource Include="../../../../art/world/diablo-ritual/lava-glow-*.png" LogicalName="Sanctuary.World.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../../art/world/diablo-ritual/volcanic-chamber.png" LogicalName="Sanctuary.World.VolcanicChamber.png" />
+    <Content Include="../../../../art/world/*/statics/*.art"
+             Link="Data/Sanctuary/Art/Statics/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../art/succubus/statics/*.art"
+             Link="Data/Sanctuary/Art/Statics/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../../../../shared/SpellEffectGraphics.cs" Link="Game/Data/SpellEffectGraphics.cs" />
+    <Compile Include="../../../../shared/SpellEffectSounds.cs" Link="Game/Data/SpellEffectSounds.cs" />
+    <Content Include="../../../../art/spell-effects/*/statics/*.art"
+             Link="Data/Sanctuary/Art/Statics/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Include="../../../../shared/TitleProtocol.cs" Link="TitleProtocol.cs" />
+    <Compile Include="../../../../shared/SkillBindingProtocol.cs" Link="SkillBindingProtocol.cs" />
+    <Compile Include="../../../../shared/NamedVisualProtocol.cs" Link="NamedVisualProtocol.cs" />
+    <Compile Include="../../../../shared/MobileNameProtocol.cs" Link="MobileNameProtocol.cs" />
+    <Compile Include="../../../../shared/LunaDarknessProtocol.cs" Link="LunaDarknessProtocol.cs" />
+    <Compile Include="../../../../shared/StatProtocol.cs" Link="Game/Data/StatProtocol.cs" />
+    <Compile Include="../../../../shared/BeltProtocol.cs" Link="Game/Data/BeltProtocol.cs" />
+    <Compile Include="../../../../shared/BeltLanternGraphics.cs" Link="Game/Data/BeltLanternGraphics.cs" />
+    <Compile Include="../../../../shared/LootProtocol.cs" Link="Game/Data/LootProtocol.cs" />
+    <Compile Include="../../../../shared/ClassGumpProtocol.cs" Link="Game/Data/ClassGumpProtocol.cs" />
+    <Compile Remove="Game/UI/Controls/ArrowNumbersTextBox.cs" />
+    <Compile Remove="Game/UI/Controls/ClickableColorBox.cs" />
+    <Compile Remove="Game/UI/Controls/InfoBarBuilderControl.cs" />
+    <Compile Remove="Game/UI/Gumps/OptionsGump.cs" />
+    <Compile Remove="Game/UI/Gumps/CharCreation/CreateCharTradeGump.cs" />
+    <Compile Remove="Game/UI/Gumps/CharCreation/CreateCharCityGump.cs" />
   </ItemGroup>
 
   <ItemGroup>

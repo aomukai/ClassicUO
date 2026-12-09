@@ -1,203 +1,108 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
-using System.Linq;
-using ClassicUO.Game.Data;
-using ClassicUO.Game.GameObjects;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
-using ClassicUO.Game.UI.Gumps.Login;
-using ClassicUO.Assets;
-using ClassicUO.Utility;
+using Sanctuary;
+using SDL3;
 
-namespace ClassicUO.Game.UI.Gumps.CharCreation
+namespace ClassicUO.Game.UI.Gumps.CharCreation;
+
+internal sealed class CharCreationGump : Gump
 {
-    internal class CharCreationGump : Gump
+    private const int Appearance = 1, Name = 2, Profession = 3;
+    private readonly LoginScene _loginScene;
+    private readonly CreateCharAppearanceGump _appearance;
+    private readonly StbTextBox _name;
+    private readonly Label _nameError;
+    private CreateCharProfessionGump _profession;
+    private bool _submitted;
+
+    public CharCreationGump(World world, LoginScene scene) : base(world, 0, 0)
     {
-        private PlayerMobile _character;
-        private int _cityIndex;
-        private CharCreationStep _currentStep;
-        private LoadingGump _loadingGump;
-        private readonly LoginScene _loginScene;
-        private ProfessionInfo _selectedProfession;
-
-        public CharCreationGump(World world, LoginScene scene) : base(world, 0, 0)
+        _loginScene = scene;
+        Width = 640;
+        Height = 480;
+        WantUpdateSize = false;
+        _appearance = Add(new CreateCharAppearanceGump(world, this), Appearance);
+        var page = Add(new Gump(world, 0, 0) { Width = 640, Height = 480, WantUpdateSize = false }, Name);
+        Frame(page, "Thy name");
+        page.Add(new Line(66, 115, 146, 146, 0xFF567B98) { AcceptMouseInput = false });
+        page.Add(new SanctuaryPortrait(() => _appearance.Appearance, 68, 117, 142, 142));
+        page.Add(new Label("By what name wouldst thou be known?", true, 0x0481, maxwidth: 338, font: 1)
+            { X = 244, Y = 135 });
+        page.Add(new Line(244, 177, 316, 34, 0xFF567B98) { AcceptMouseInput = false });
+        page.Add(new Line(245, 178, 314, 32, 0xFF231A21) { AcceptMouseInput = false });
+        _name = page.Add(new StbTextBox(1, 16, 302, true, hue: 0x0481)
+            { X = 251, Y = 184, Width = 302, Height = 21 });
+        _name.KeyDown += (_, key) =>
         {
-            _loginScene = scene;
-            Add(new CreateCharAppearanceGump(world), 1);
-            SetStep(CharCreationStep.Appearence);
-            CanCloseWithRightClick = false;
+            if (key.Key is SDL.SDL_Keycode.SDLK_RETURN or SDL.SDL_Keycode.SDLK_KP_ENTER)
+                ChooseProfession();
+        };
+        _nameError = page.Add(new Label("", true, 0x0481, maxwidth: 316, font: 1) { X = 244, Y = 224 });
+        page.Add(new SanctuarySheetButton(53, 396, 85, "Back", () => StepBack()));
+        page.Add(new SanctuarySheetButton(486, 396, 106, "Continue", ChooseProfession, primary: true));
+        ChangePage(Appearance);
+    }
+
+    internal static void Frame(Gump page, string title)
+    {
+        page.Add(new SanctuaryBackdrop("character-frame", 598, 416) { X = 21, Y = 32, CanMove = false });
+        page.Add(new Label(title, true, 0x0481, font: 0) { X = 53, Y = 47, AcceptMouseInput = false });
+        page.Add(new Line(53, 79, 539, 1, 0xFF486581) { AcceptMouseInput = false });
+    }
+
+    internal void ShowName()
+    {
+        ChangePage(Name);
+        _nameError.Text = "";
+        UIManager.KeyboardFocusControl = _name;
+    }
+
+    private void ChooseProfession()
+    {
+        if (ActivePage != Name)
+            return;
+        int error = CreateCharAppearanceGump.Validate(_name.Text);
+        if (error != 0)
+        {
+            _nameError.Text = Client.Game.UO.FileManager.Clilocs.GetString(error);
+            return;
         }
 
-        internal static int _skillsCount => Client.Game.UO.Version >= ClientVersion.CV_70160 ? 4 : 3;
+        _profession?.Dispose();
+        _profession = Add(new CreateCharProfessionGump(World, this, _appearance.IsFemale, _name.Text.Trim(),
+            () => _appearance.Appearance), Profession);
+        UIManager.KeyboardFocusControl = null;
+        ChangePage(Profession);
+    }
 
-        public void SetCharacter(PlayerMobile character)
+    internal void EnterWorld(DiabloClass characterClass)
+    {
+        if (_submitted || ActivePage != Profession || !DiabloClasses.TryFromWire((int)characterClass, out _))
+            return;
+
+        _submitted = true;
+        var player = _appearance.CreateCharacter(_name.Text.Trim());
+        foreach (var skill in player.Skills)
         {
-            _character = character;
-            SetStep(CharCreationStep.ChooseProfession);
+            skill.ValueFixed = 0;
+            skill.BaseFixed = 0;
         }
+        _loginScene.CreateCharacter(player, 0, (byte)characterClass, _appearance.TemplateId);
+    }
 
-        public void SetAttributes(bool force = false)
+    internal void StepBack()
+    {
+        if (ActivePage == Profession)
+            ShowName();
+        else if (ActivePage == Name)
         {
-            SetStep(_selectedProfession.DescriptionIndex >= 0 || force ? CharCreationStep.ChooseCity : CharCreationStep.ChooseTrade);
+            UIManager.KeyboardFocusControl = null;
+            ChangePage(Appearance);
         }
-
-        public void SetCity(int cityIndex)
-        {
-            _cityIndex = cityIndex;
-        }
-
-        public void SetProfession(ProfessionInfo info)
-        {
-            for (int i = 0; i < _skillsCount; i++)
-            {
-                int skillIndex = info.SkillDefVal[i, 0];
-
-                if (skillIndex >= _character.Skills.Length)
-                {
-                    continue;
-                }
-
-                if ((World.ClientFeatures.Flags & CharacterListFlags.CLF_SAMURAI_NINJA) == 0 && (skillIndex == 52 || skillIndex == 53))
-                {
-                    // reset skills if needed
-                    for (int k = 0; k < i; k++)
-                    {
-                        Skill skill = _character.Skills[info.SkillDefVal[k, 0]];
-                        skill.ValueFixed = 0;
-                        skill.BaseFixed = 0;
-                        skill.CapFixed = 0;
-                        skill.Lock = Lock.Locked;
-                    }
-
-                    MessageBoxGump messageBox = new MessageBoxGump
-                    (
-                        World,
-                        400,
-                        300,
-                        Client.Game.UO.FileManager.Clilocs.GetString(1063016),
-                        null,
-                        true
-                    )
-                    {
-                        X = 470 / 2 - 400 / 2 + 100,
-                        Y = 372 / 2 - 300 / 2 + 20,
-                        CanMove = false
-                    };
-
-                    UIManager.Add(messageBox);
-
-                    return;
-                }
-
-                Skill skill2 = _character.Skills[skillIndex];
-                skill2.ValueFixed = (ushort) info.SkillDefVal[i, 1];
-                skill2.BaseFixed = 0;
-                skill2.CapFixed = 0;
-                skill2.Lock = Lock.Locked;
-            }
-
-            _selectedProfession = info;
-            _character.Strength = (ushort) _selectedProfession.StatsVal[0];
-            _character.Intelligence = (ushort) _selectedProfession.StatsVal[1];
-            _character.Dexterity = (ushort) _selectedProfession.StatsVal[2];
-
-            SetAttributes();
-
-            SetStep(_selectedProfession.DescriptionIndex > 0 ? CharCreationStep.ChooseCity : CharCreationStep.ChooseTrade);
-        }
-
-        public void CreateCharacter(byte profession)
-        {
-            _loginScene.CreateCharacter(_character, _cityIndex, profession);
-        }
-
-        public void StepBack(int steps = 1)
-        {
-            if (_currentStep == CharCreationStep.Appearence)
-            {
-                _loginScene.StepBack();
-            }
-            else
-            {
-                SetStep(_currentStep - steps);
-            }
-        }
-
-        public void ShowMessage(string message)
-        {
-            int currentPage = ActivePage;
-
-            if (_loadingGump != null)
-            {
-                Remove(_loadingGump);
-            }
-
-            Add(_loadingGump = new LoadingGump(World, message, LoginButtons.OK, a => ChangePage(currentPage)), 4);
-            ChangePage(4);
-        }
-
-        private void SetStep(CharCreationStep step)
-        {
-            _currentStep = step;
-
-            switch (step)
-            {
-                default:
-                case CharCreationStep.Appearence:
-                    ChangePage(1);
-
-                    break;
-
-                case CharCreationStep.ChooseProfession:
-                    Control existing = Children.FirstOrDefault(page => page.Page == 2);
-
-                    if (existing != null)
-                    {
-                        Remove(existing);
-                    }
-
-                    Add(new CreateCharProfessionGump(World), 2);
-
-                    ChangePage(2);
-
-                    break;
-
-                case CharCreationStep.ChooseTrade:
-                    existing = Children.FirstOrDefault(page => page.Page == 3);
-
-                    if (existing != null)
-                    {
-                        Remove(existing);
-                    }
-
-                    Add(new CreateCharTradeGump(World, _character, _selectedProfession), 3);
-                    ChangePage(3);
-
-                    break;
-
-                case CharCreationStep.ChooseCity:
-                    existing = Children.FirstOrDefault(page => page.Page == 4);
-
-                    if (existing != null)
-                    {
-                        Remove(existing);
-                    }
-
-                    Add(new CreateCharSelectionCityGump(World, (byte) _selectedProfession.DescriptionIndex, _loginScene), 4);
-
-                    ChangePage(4);
-
-                    break;
-            }
-        }
-
-        private enum CharCreationStep
-        {
-            Appearence = 0,
-            ChooseProfession = 1,
-            ChooseTrade = 2,
-            ChooseCity = 3
-        }
+        else
+            _loginScene.StepBack();
     }
 }

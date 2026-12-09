@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause
 
 using System;
 using ClassicUO.Configuration;
@@ -29,6 +29,10 @@ namespace ClassicUO.Game
 
         public static void RequestWarMode(PlayerMobile player, bool war)
         {
+            if (ClassCombatClient.Enabled)
+            {
+                return;
+            }
             if (!player.IsDead)
             {
                 if (war && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.EnableMusic)
@@ -54,6 +58,9 @@ namespace ClassicUO.Game
 
         public static void OpenPaperdoll(World world, uint serial)
         {
+            if (serial == world.Player)
+                RequestMobileStatus(world, serial, true);
+
             PaperDollGump paperDollGump = UIManager.GetGump<PaperDollGump>(serial);
 
             if (paperDollGump == null)
@@ -72,37 +79,14 @@ namespace ClassicUO.Game
             }
         }
 
-        public static void OpenSettings(World world, int page = 0)
-        {
-            OptionsGump opt = UIManager.GetGump<OptionsGump>();
-
-            if (opt == null)
-            {
-                OptionsGump optionsGump = new OptionsGump(world)
-                {
-                    X = (Client.Game.ClientBounds.Width >> 1) - 300,
-                    Y = (Client.Game.ClientBounds.Height >> 1) - 250
-                };
-
-                UIManager.Add(optionsGump);
-                optionsGump.ChangePage(page);
-                optionsGump.SetInScreen();
-            }
-            else
-            {
-                opt.SetInScreen();
-                opt.BringOnTop();
-            }
-        }
+        public static void OpenSettings(World world, int page = 0) =>
+            SanctuaryOptionsGump.Open(world, hotkeys: page == 4);
 
         public static void OpenStatusBar(World world)
         {
             Client.Game.Audio.StopWarMusic();
-
-            if (StatusGumpBase.GetStatusGump() == null)
-            {
-                UIManager.Add(StatusGumpBase.AddStatusGump(world, 100, 100));
-            }
+            StatusGumpBase.GetStatusGump()?.Dispose();
+            OpenPaperdoll(world, world.Player);
         }
 
         public static void OpenJournal(World world)
@@ -133,6 +117,12 @@ namespace ClassicUO.Game
 
         public static void OpenSkills(World world)
         {
+            if (ClassCombatClient.Enabled)
+            {
+                SanctuarySkillsGump.Open(world);
+                return;
+            }
+
             StandardSkillsGump skillsGump = UIManager.GetGump<StandardSkillsGump>();
 
             if (skillsGump != null && skillsGump.IsMinimized)
@@ -148,6 +138,12 @@ namespace ClassicUO.Game
 
         public static void OpenMiniMap(World world)
         {
+            if (ClassCombatClient.Enabled)
+            {
+                OpenWorldMap(world);
+                return;
+            }
+
             MiniMapGump miniMapGump = UIManager.GetGump<MiniMapGump>();
 
             if (miniMapGump == null)
@@ -170,6 +166,7 @@ namespace ClassicUO.Game
             {
                 worldMap = new WorldMapGump(world);
                 UIManager.Add(worldMap);
+                worldMap.SetInScreen();
             }
             else
             {
@@ -261,6 +258,11 @@ namespace ClassicUO.Game
 
         public static void Attack(World world, uint serial)
         {
+            if (ClassCombatClient.Enabled)
+            {
+                ClassCombatClient.Select(world, world.Mobiles.Get(serial));
+                return;
+            }
             if (ProfileManager.CurrentProfile.EnabledCriminalActionQuery)
             {
                 Mobile m = world.Mobiles.Get(serial);
@@ -541,7 +543,7 @@ namespace ClassicUO.Game
                     container = world.Player.Serial;
                 }
 
-                Socket.Send_EquipRequest(Client.Game.UO.GameCursor.ItemHold.Serial, (Layer)Client.Game.UO.GameCursor.ItemHold.ItemData.Layer, container);
+                Socket.Send_EquipRequest(Client.Game.UO.GameCursor.ItemHold.Serial, Client.Game.UO.GameCursor.ItemHold.EquipLayer, container);
 
                 Client.Game.UO.GameCursor.ItemHold.Enabled = false;
                 Client.Game.UO.GameCursor.ItemHold.Dropped = true;
@@ -555,6 +557,14 @@ namespace ClassicUO.Game
                                      button,
                                      switches,
                                      entries);
+        }
+
+        public static void OpenHelp(World world)
+        {
+            if (ClassCombatClient.Enabled)
+                SanctuaryHelpGump.Open(world);
+            else
+                RequestHelp();
         }
 
         public static void RequestHelp()
@@ -632,6 +642,11 @@ namespace ClassicUO.Game
 
         public static void CastSpellFromBook(int index, uint bookSerial)
         {
+            if (index == 22 && ClassCombatClient.Enabled)
+            {
+                ClassCombatClient.TrySkillMacro(Client.Game.UO.World, "[Cast Teleport");
+                return;
+            }
             if (index >= 0)
             {
                 LastSpellIndex = index;
@@ -641,6 +656,11 @@ namespace ClassicUO.Game
 
         public static void CastSpell(int index)
         {
+            if (index == 22 && ClassCombatClient.Enabled)
+            {
+                ClassCombatClient.TrySkillMacro(Client.Game.UO.World, "[Cast Teleport");
+                return;
+            }
             if (index >= 0)
             {
                 LastSpellIndex = index;

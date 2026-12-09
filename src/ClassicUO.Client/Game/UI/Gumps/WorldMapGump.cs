@@ -26,7 +26,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using static ClassicUO.Game.UI.Gumps.WorldMapGump;
@@ -48,14 +47,14 @@ namespace ClassicUO.Game.UI.Gumps
         private static readonly string _mapFilesPath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
         private static readonly string _mapIconsPath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapIcons");
         private static readonly string _mapsCachePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapsCache");
-        private static readonly string UserMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
+        internal static readonly string UserMarkersFilePath = Path.Combine(_mapFilesPath, $"{USER_MARKERS_FILE}.usr");
         private static readonly Dictionary<string, string> _mapCache = new();
         public static readonly List<WMapMarkerFile> _markerFiles = new List<WMapMarkerFile>();
         public static readonly Dictionary<string, Texture2D> _markerIcons = new Dictionary<string, Texture2D>();
         private static readonly float[] _zooms = new float[10] { 0.125f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f, 6f, 8f };
         private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
         private static Point _last_position = new Point(100, 100);
-        private static Texture2D _mapTexture;
+        private Texture2D _mapTexture;
         private Map.Map _map = null;
 
         private Point _center, _lastScroll, _mouseCenter, _scroll;
@@ -89,9 +88,10 @@ namespace ClassicUO.Game.UI.Gumps
         private bool _allowPositionalTarget = false;
         private WMapMarker _gotoMarker;
 
-        private int _mapLoading;
-        private uint _mapLoadingTime;
-        private Task _loadingTask;
+        // ChangeMap runs on the UI thread. All map windows share the disk cache writer.
+        private static Task _cacheWriter = Task.CompletedTask;
+        private Task<string> _pendingMap;
+        private bool _retryingCache;
 
         public WorldMapGump(World world) : base
         (
@@ -108,8 +108,9 @@ namespace ClassicUO.Game.UI.Gumps
             AcceptMouseInput = true;
             CanCloseWithRightClick = false;
 
-            X = _last_position.X;
-            Y = _last_position.Y;
+            var position = ProfileManager.CurrentProfile.WorldMapPosition ?? _last_position;
+            X = position.X;
+            Y = position.Y;
 
             _map = World.Map;
             LoadSettings();
@@ -200,6 +201,7 @@ namespace ClassicUO.Game.UI.Gumps
             _showMarkers = ProfileManager.CurrentProfile.WorldMapShowMarkers;
             _showMultis = ProfileManager.CurrentProfile.WorldMapShowMultis;
             _showMarkerNames = ProfileManager.CurrentProfile.WorldMapShowMarkersNames;
+            _showMarkerIcons = ProfileManager.CurrentProfile.WorldMapShowMarkerIcons;
 
 
             _hiddenMarkerFiles = string.IsNullOrEmpty(ProfileManager.CurrentProfile.WorldMapHiddenMarkerFiles) ? new List<string>() : ProfileManager.CurrentProfile.WorldMapHiddenMarkerFiles.Split(',').ToList();
@@ -221,6 +223,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             ProfileManager.CurrentProfile.WorldMapWidth = Width;
             ProfileManager.CurrentProfile.WorldMapHeight = Height;
+            ProfileManager.CurrentProfile.WorldMapPosition = Location;
 
             ProfileManager.CurrentProfile.WorldMapFlipMap = _flipMap;
             ProfileManager.CurrentProfile.WorldMapTopMost = TopMost;
@@ -241,6 +244,7 @@ namespace ClassicUO.Game.UI.Gumps
             ProfileManager.CurrentProfile.WorldMapShowMarkers = _showMarkers;
             ProfileManager.CurrentProfile.WorldMapShowMultis = _showMultis;
             ProfileManager.CurrentProfile.WorldMapShowMarkersNames = _showMarkerNames;
+            ProfileManager.CurrentProfile.WorldMapShowMarkerIcons = _showMarkerIcons;
 
             ProfileManager.CurrentProfile.WorldMapHiddenMarkerFiles = string.Join(",", _hiddenMarkerFiles);
             ProfileManager.CurrentProfile.WorldMapHiddenZoneFiles = string.Join(",", _hiddenZoneFiles);
@@ -331,20 +335,22 @@ namespace ClassicUO.Game.UI.Gumps
             _options["markers_manager"] = new ContextMenuItemEntry(ResGumps.MarkersManager,
                 () =>
                 {
-                    var mm = new MarkersManagerGump(World);
-
-                    UIManager.Add(mm);
+                    if (UIManager.GetGump<MarkersManagerGump>() is { } manager)
+                        manager.BringOnTop();
+                    else
+                        UIManager.Add(new MarkersManagerGump(World));
                 }
             );
 
             _options["add_marker_on_player"] = new ContextMenuItemEntry(ResGumps.AddMarkerOnPlayer, () => AddMarkerOnPlayer());
-            _options["saveclose"] = new ContextMenuItemEntry(ResGumps.SaveClose, Dispose);
+            _options["saveclose"] = new ContextMenuItemEntry(ResGumps.SaveClose, SaveAndClose);
 
             _options["show_grid_if_zoomed"] = new ContextMenuItemEntry(ResGumps.GridIfZoomed, () => { _showGridIfZoomed = !_showGridIfZoomed; SaveSettings();  }, true, _showGridIfZoomed);
 
             _options["reset_map_cache"] = new ContextMenuItemEntry(ResGumps.ResetMapsCache, () =>
             {
-                Directory.GetFiles(_mapsCachePath, "*.png").ForEach(s => File.Delete(s));
+                if (Directory.Exists(_mapsCachePath))
+                    Directory.GetFiles(_mapsCachePath, "*.png").ForEach(s => File.Delete(s));
             }, false);
         }
 
@@ -538,19 +544,47 @@ namespace ClassicUO.Game.UI.Gumps
             if (_map.Index != World.MapIndex && !_freeView)
                 ChangeMap(World.MapIndex);
 
+            if (_pendingMap is { IsCompletedSuccessfully: true } finished)
+            {
+                _pendingMap = null;
+                if (finished.Result is { } path)
+                {
+                    try
+                    {
+                        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                        var texture = Texture2D.FromStream(Client.Game.GraphicsDevice, stream);
+                        _mapTexture?.Dispose();
+                        _mapTexture = texture;
+                        GameActions.Print(World, ResGumps.WorldMapLoaded, 0x48);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error($"Cannot display cached world map: {ex}");
+                        if (!_retryingCache)
+                            QueueMap(_map, rebuild: true);
+                    }
+                }
+            }
+
             World.WMapManager.RequestServerPartyGuildInfo();
         }
 
         public void ChangeMap(int index)
         {
+            if ((uint)index >= MapLoader.MAPS_COUNT)
+                return;
+
             Client.Game.UO.FileManager.Maps.LoadMap(index, World.ClientFeatures.Flags.HasFlag(CharacterListFlags.CLF_UNLOCK_FELUCCA_AREAS));
-            _map = new Map.Map(World, index);
+            var map = new Map.Map(World, index);
+            _map = map;
+            QueueMap(map, rebuild: false);
+        }
 
-
-            if (_loadingTask is { Status: TaskStatus.Running })
-                _loadingTask = _loadingTask.ContinueWith(_ => LoadMap(index));
-            else
-                _loadingTask = Task.Run(() => LoadMap(index));
+        private void QueueMap(Map.Map map, bool rebuild)
+        {
+            _retryingCache = rebuild;
+            _pendingMap = _cacheWriter.ContinueWith(_ => PrepareMap(map, rebuild), TaskScheduler.Default);
+            _cacheWriter = _pendingMap;
         }
 
         #endregion
@@ -698,10 +732,20 @@ namespace ClassicUO.Game.UI.Gumps
             );
         }
 
+        internal void SaveAndClose()
+        {
+            Dispose();
+            if (ProfileManager.CurrentProfile is { } profile)
+                ProfileManager.Save(profile, ProfileManager.ProfilePath);
+        }
+
         public override void Dispose()
         {
             SaveSettings();
             World.WMapManager.SetEnable(false);
+            _pendingMap = null;
+            _mapTexture?.Dispose();
+            _mapTexture = null;
 
             Client.Game.UO.GameCursor.IsDraggingCursorForced = false;
 
@@ -779,6 +823,8 @@ namespace ClassicUO.Game.UI.Gumps
             public string MarkerIconName { get; set; }
             public int ZoomIndex { get; set; }
             public string ColorName { get; set; }
+
+            internal string ToMarkerLine() => $"{X},{Y},{MapId},{Name},{MarkerIconName},{ColorName},{ZoomIndex}";
         }
 
         internal class WMapMarkerFile
@@ -1090,17 +1136,11 @@ namespace ClassicUO.Game.UI.Gumps
 
         #region Loading
 
-        private unsafe void LoadMap(int mapIndex)
+        private unsafe string PrepareMap(Map.Map map, bool rebuild)
         {
-            if (mapIndex < 0 || mapIndex > MapLoader.MAPS_COUNT)
-            {
-                return;
-            }
-
-            if (!World.InGame)
-            {
-                return;
-            }
+            if (!World.InGame || IsDisposed)
+                return null;
+            int mapIndex = map.Index;
 
             try
             {
@@ -1112,8 +1152,6 @@ namespace ClassicUO.Game.UI.Gumps
 
                 int fixedWidth = Client.Game.UO.FileManager.Maps.MapBlocksSize[mapIndex, 0];
                 int fixedHeight = Client.Game.UO.FileManager.Maps.MapBlocksSize[mapIndex, 1];
-
-                _mapTexture?.Dispose();
 
                 var mapFile = Client.Game.UO.FileManager.Maps.GetMapFile(mapIndex);
                 var staticFile = Client.Game.UO.FileManager.Maps.GetStaticFile(mapIndex);
@@ -1155,12 +1193,12 @@ namespace ClassicUO.Game.UI.Gumps
                     _mapCache[mapFile.FilePath] = fileMapPath;
                 }
 
-                if (!File.Exists(fileMapPath))
+                if (rebuild || !File.Exists(fileMapPath))
                 {
+                    UOFile fileMap = null;
+                    UOFile fileStatics = null;
                     try
                     {
-                        var map = _map;
-                        Interlocked.Increment(ref _mapLoading);
 
                         var size = (realWidth + OFFSET_PIX) * (realHeight + OFFSET_PIX);
                         var allZ = new sbyte[size];
@@ -1177,10 +1215,6 @@ namespace ClassicUO.Game.UI.Gumps
                         var huesLoader = Client.Game.UO.FileManager.Hues;
 
                         int bx, by, mapX = 0, mapY = 0, x, y;
-
-                        // Workaroud to avoid accessing map files from 2 sources at the same time
-                        UOFile fileMap = null;
-                        UOFile fileStatics = null;
 
                         for (bx = 0; bx < fixedWidth; ++bx)
                         {
@@ -1250,9 +1284,6 @@ namespace ClassicUO.Game.UI.Gumps
                             }
                         }
 
-                        fileMap?.Dispose();
-                        fileStatics?.Dispose();
-
                         int real_width_less_one = realWidth - 1;
                         int real_height_less_one = realHeight - 1;
                         const float MAG_0 = 80f / 100f;
@@ -1305,22 +1336,6 @@ namespace ClassicUO.Game.UI.Gumps
                         }
 
 
-                        //var quantizer = new OctreeQuantizer();
-                        //for (var i = 0; i < buffer.Length; i++)
-                        //{
-                        //    quantizer.AddColor(buffer[i]);
-                        //}
-
-                        //var palette = quantizer.GetPalette(256);
-
-                        //for (var i = 0; i < buffer.Length; i++)
-                        //{
-                        //    var paletteIndex = quantizer.GetPaletteIndex(buffer[i]);
-                        //    buffer[i] = palette[paletteIndex];
-                        //}
-
-                        //quantizer.Clear();
-
                         var imageEncoder = new PngEncoder
                         {
                             ColorType = PngColorType.Palette,
@@ -1332,32 +1347,29 @@ namespace ClassicUO.Game.UI.Gumps
                         };
 
                         Directory.CreateDirectory(_mapsCachePath);
-                        using var stream2 = File.Create(fileMapPath);
-                        img.Save(stream2, imageEncoder);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Error($"error loading worldmap: {ex}");
-
-                        return;
+                        string temporary = fileMapPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                        try
+                        {
+                            using (var stream = File.Create(temporary))
+                                img.Save(stream, imageEncoder);
+                            // Other clients may finish generating the same immutable tile image first.
+                            try { File.Move(temporary, fileMapPath, overwrite: rebuild); }
+                            catch (IOException) when (!rebuild && File.Exists(fileMapPath)) { }
+                        }
+                        finally { File.Delete(temporary); }
                     }
                     finally
                     {
-                        Interlocked.Decrement(ref _mapLoading);
+                        fileMap?.Dispose();
+                        fileStatics?.Dispose();
                     }
                 }
-
-                if (File.Exists(fileMapPath))
-                {
-                    using var stream = File.OpenRead(fileMapPath);
-                    _mapTexture = Texture2D.FromStream(Client.Game.GraphicsDevice, stream);
-                }
-
-                GameActions.Print(World, ResGumps.WorldMapLoaded, 0x48);
+                return fileMapPath;
             }
-            catch (ThreadInterruptedException)
+            catch (Exception ex)
             {
-                _mapLoading = 0;
+                Log.Error($"error loading worldmap: {ex}");
+                return null;
             }
         }
 
@@ -1506,6 +1518,8 @@ namespace ClassicUO.Game.UI.Gumps
             {
                 if (World.InGame)
                 {
+                    UIManager.GetGump<UserMarkersGump>()?.Dispose();
+                    UIManager.GetGump<MarkersManagerGump>()?.Dispose();
                     _mapMarkersLoaded = false;
 
                     GameActions.Print(World, ResGumps.LoadingWorldMapMarkers, 0x2A);
@@ -1688,50 +1702,10 @@ namespace ClassicUO.Game.UI.Gumps
                                     }
                                 }
                             }
-                            else if (mapFile != null && Path.GetExtension(mapFile).ToLower().Equals(".usr"))
+                            else
                             {
-                                markerFile.Markers = LoadUserMarkers();
-                                markerFile.IsEditable = true;
-                            }
-                            else if (mapFile != null) //CSV x,y,mapindex,name of marker,iconname,color,zoom
-                            {
-                                using (StreamReader reader = new StreamReader(File.Open(mapFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
-                                {
-                                    while (!reader.EndOfStream)
-                                    {
-                                        string line = reader.ReadLine();
-
-                                        if (string.IsNullOrEmpty(line))
-                                        {
-                                            return;
-                                        }
-
-                                        string[] splits = line.Split(',');
-
-                                        if (splits.Length <= 1)
-                                        {
-                                            continue;
-                                        }
-
-                                        WMapMarker marker = new WMapMarker
-                                        {
-                                            X = int.Parse(splits[0]),
-                                            Y = int.Parse(splits[1]),
-                                            MapId = int.Parse(splits[2]),
-                                            Name = splits[3],
-                                            MarkerIconName = splits[4].ToLower(),
-                                            Color = GetColor(splits[5]),
-                                            ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
-                                        };
-
-                                        if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
-                                        {
-                                            marker.MarkerIcon = value;
-                                        }
-
-                                        markerFile.Markers.Add(marker);
-                                    }
-                                }
+                                markerFile.IsEditable = mapFile == UserMarkersFilePath;
+                                markerFile.Markers = ReadMarkerFile(mapFile, markerFile.IsEditable);
                             }
 
                             if (markerFile.Markers.Count > 0)
@@ -1782,23 +1756,16 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
+            markerName = markerName?.Replace(",", "");
             if (string.IsNullOrWhiteSpace(markerName))
             {
                 GameActions.Print(World, ResGumps.InvalidMarkerName, 0x2A);
+                return;
             }
 
             var markerColor = "blue";
             var markerIcon = "";
             var markerZoomLevel = 3;
-
-            var markerCsv = $"{World.Player.X},{World.Player.Y},{_map.Index},{markerName},{markerIcon},{markerColor},{markerZoomLevel}";
-
-            using (var fileStream = File.Open(UserMarkersFilePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Write))
-            using (var streamWriter = new StreamWriter(fileStream))
-            {
-                streamWriter.BaseStream.Seek(0, SeekOrigin.End);
-                streamWriter.WriteLine(markerCsv);
-            }
 
             var mapMarker = new WMapMarker
             {
@@ -1819,54 +1786,56 @@ namespace ClassicUO.Game.UI.Gumps
 
             var mapMarkerFile = _markerFiles.FirstOrDefault(x => x.FullPath == UserMarkersFilePath);
 
+            File.AppendAllText(UserMarkersFilePath, mapMarker.ToMarkerLine() + Environment.NewLine);
             mapMarkerFile?.Markers.Add(mapMarker);
         }
 
-        /// <summary>
-        /// Reload User Markers File after Changes
-        /// </summary>
-        internal static void ReloadUserMarkers()
+        internal static void SaveUserMarkers(List<WMapMarker> markers)
         {
-            var userFile = _markerFiles.FirstOrDefault(f => f.Name == USER_MARKERS_FILE);
-
-            if (userFile == null)
+            string temporary = UserMarkersFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
             {
-                return;
+                File.WriteAllLines(temporary, markers.Select(marker => marker.ToMarkerLine()));
+                File.Move(temporary, UserMarkersFilePath, true);
             }
-
-            userFile.Markers = LoadUserMarkers();
+            finally
+            {
+                File.Delete(temporary);
+            }
         }
 
-        /// <summary>
-        /// Load User Markers to List of Markers
-        /// </summary>
-        /// <returns>List of loaded Markers</returns>
-        internal static List<WMapMarker> LoadUserMarkers()
+        private static List<WMapMarker> ReadMarkerFile(string path, bool userMarkers)
         {
-            List<WMapMarker> tempList = new List<WMapMarker>();
-
-            using (StreamReader reader = new StreamReader(UserMarkersFilePath))
+            var markers = new List<WMapMarker>();
+            using var reader = new StreamReader(File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            while (reader.ReadLine() is { } line)
             {
-                while (!reader.EndOfStream)
+                string[] fields = line.Split(',');
+                if (fields.Length < 6)
+                    continue;
+
+                // Editable markers use the field limits of the original user marker file.
+                if (userMarkers)
                 {
-                    string line = reader.ReadLine();
-
-                    if (string.IsNullOrEmpty(line))
-                    {
-                        continue;
-                    }
-
-                    string[] splits = line.Split(',');
-
-                    if (splits.Length <= 1)
-                    {
-                        continue;
-                    }
-                    tempList.Add(ParseMarker(splits));
+                    fields[0] = Truncate(fields[0], 4);
+                    fields[1] = Truncate(fields[1], 4);
+                    fields[3] = Truncate(fields[3], 25);
+                    fields[5] = Truncate(fields[5], 10);
                 }
-            }
+                int zoom = 3;
+                if (!int.TryParse(fields[0], out int x) || !int.TryParse(fields[1], out int y)
+                    || !int.TryParse(fields[2], out int map) || (fields.Length == 7 && !int.TryParse(fields[6], out zoom)))
+                    continue;
 
-            return tempList;
+                string icon = fields[4].ToLower();
+                _markerIcons.TryGetValue(icon, out var texture);
+                markers.Add(new WMapMarker
+                {
+                    X = x, Y = y, MapId = map, Name = fields[3], MarkerIconName = icon,
+                    MarkerIcon = texture, ColorName = fields[5], Color = GetColor(fields[5]), ZoomIndex = zoom
+                });
+            }
+            return markers;
         }
 
         #endregion
@@ -1922,16 +1891,11 @@ namespace ClassicUO.Game.UI.Gumps
                     layerDepth
                 );
 
-                if (_mapLoading == 1)
+                if (_pendingMap != null)
                 {
                     if (batcher.ClipBegin(gX, gY, gWidth, gHeight))
                     {
                         var str = "Please wait, I'm making the map file...".AsSpan();
-                        //str = str[..(str.Length - (int)_mapLoadingTime % 3)];
-
-                        //if (Time.Ticks > _mapLoadingTime)
-                        //    _mapLoadingTime = Time.Ticks + 1000;
-
                         var strSize = Fonts.Bold.MeasureString(str);
                         var pos = strSize * -0.5f;
                         pos.X += gX + halfWidth;
@@ -3229,33 +3193,6 @@ namespace ClassicUO.Game.UI.Gumps
 
         #region Helpers
 
-
-        /// <summary>
-        /// Parser String to Marker
-        /// </summary>
-        /// <param name="splits">Array of string contain information about Marker</param>
-        /// <returns>Marker</returns>
-        internal static WMapMarker ParseMarker(string[] splits)
-        {
-            WMapMarker marker = new WMapMarker
-            {
-                X = int.Parse(Truncate(splits[0], 4)),
-                Y = int.Parse(Truncate(splits[1], 4)),
-                MapId = int.Parse(splits[2]),
-                Name = Truncate(splits[3], 25),
-                MarkerIconName = splits[4].ToLower(),
-                Color = GetColor(Truncate(splits[5], 10)),
-                ColorName = Truncate(splits[5], 10),
-                ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
-            };
-
-            if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
-            {
-                marker.MarkerIcon = value;
-            }
-
-            return marker;
-        }
 
         /// <summary>
         /// Truncate string to max length

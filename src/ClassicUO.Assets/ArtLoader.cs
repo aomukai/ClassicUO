@@ -76,6 +76,9 @@ namespace ClassicUO.Assets
             _ourStatics.Clear();
             _ourLand.Clear();
 
+            Gather(Path.Combine(AppContext.BaseDirectory, "Data", "Sanctuary", "Art", "Statics"),
+                   _ourStatics, MAX_STATIC_DATA_INDEX_COUNT - MAX_LAND_DATA_INDEX_COUNT);
+
             // Two folders and not one, keyed by the numbers a shard author actually types - the
             // item id a `new Item(0x2818)` uses, and the land tile id. The archive's own indexing
             // puts statics 0x4000 along from land in a single run, and nobody thinks in those.

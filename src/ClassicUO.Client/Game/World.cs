@@ -16,6 +16,7 @@ using ClassicUO.Game.Scenes;
 using ClassicUO.Utility.Logging;
 using ClassicUO.Assets;
 using ClassicUO.Network;
+using Sanctuary;
 
 namespace ClassicUO.Game
 {
@@ -109,6 +110,7 @@ namespace ClassicUO.Game
         public byte ClientViewRange { get; set; } = Constants.MAX_VIEW_RANGE;
 
         public bool SkillsRequested { get; set; }
+        public bool LunaDarkness { get; set; }
 
         public Season Season { get; private set; } = Season.Summer;
         public Season OldSeason { get; set; } = Season.Summer;
@@ -356,7 +358,9 @@ namespace ClassicUO.Game
                 {
                     item.Update();
 
-                    if (do_delete && item.OnGround && item.Distance > ClientViewRange /*CheckToRemove(item, ClientViewRange)*/)
+                    if (do_delete && item.OnGround && item.Distance >
+                        (WorldDecorationGraphics.IsDiabloCaveTerrain(MapIndex, item.X, item.Y, item.Graphic)
+                            ? WorldDecorationGraphics.DiabloTerrainRange : ClientViewRange))
                     {
                         if (item.IsMulti)
                         {
@@ -645,7 +649,7 @@ namespace ClassicUO.Game
             {
                 foreach (Mobile mobile in Mobiles.Values)
                 {
-                    if (mobile.IsDestroyed || mobile == Player)
+                    if (mobile.IsDestroyed || mobile == Player || mobile.IsWardProtectedLazarus || Sanctuary.RavenAppearance.IsFlock(mobile.Graphic))
                     {
                         continue;
                     }
@@ -719,7 +723,7 @@ namespace ClassicUO.Game
                 IEnumerable<Mobile> mobiles = reverse ? Mobiles.Values.Reverse() : Mobiles.Values;
                 foreach (Mobile mobile in mobiles)
                 {
-                    if (mobile.IsDestroyed || mobile == Player)
+                    if (mobile.IsDestroyed || mobile == Player || mobile.IsWardProtectedLazarus || Sanctuary.RavenAppearance.IsFlock(mobile.Graphic))
                     {
                         continue;
                     }
@@ -777,6 +781,7 @@ namespace ClassicUO.Game
 
         public void Clear()
         {
+            Client.Game.Audio.Speech.Stop();
             foreach (Mobile mobile in Mobiles.Values)
             {
                 RemoveMobile(mobile);
@@ -799,6 +804,7 @@ namespace ClassicUO.Game
             Map = null;
             Light.Overall = Light.RealOverall = 0;
             Light.Personal = Light.RealPersonal = 0;
+            LunaDarkness = false;
             ClientLockedFeatures.SetFlags(0);
             Party?.Clear();
             TargetManager.LastAttack = 0;

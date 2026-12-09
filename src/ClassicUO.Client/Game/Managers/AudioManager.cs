@@ -2,12 +2,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ClassicUO.Utility;
 using ClassicUO.Configuration;
 using ClassicUO.IO.Audio;
 using ClassicUO.Assets;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework.Audio;
+using Sanctuary;
 
 namespace ClassicUO.Game.Managers
 {
@@ -19,6 +21,12 @@ namespace ClassicUO.Game.Managers
         private readonly LinkedList<UOSound> _currentSounds = new LinkedList<UOSound>();
         private readonly UOMusic[] _currentMusic = { null, null };
         private readonly int[] _currentMusicIndices = { 0, 0 };
+        private readonly Dictionary<int, UOMusic> _classicMusic = new();
+        public SanctuarySpeech Speech { get; } = new();
+
+        public void PlaySpeech(World world, object owner, string id, string overhead = null) =>
+            Speech.Play(world, owner, id, overhead, _canReproduceAudio);
+
         public int LoginMusicIndex { get; private set; }
         public int DeathMusicIndex { get; } = 42;
 
@@ -98,7 +106,7 @@ namespace ClassicUO.Game.Managers
                 volume = 0;
             }
 
-            UOSound sound = (UOSound) Client.Game.UO.Sounds.GetSound(index);
+            UOSound sound = GetSound(index);
 
             if (sound != null && sound.Play(Time.Ticks, volume))
             {
@@ -146,7 +154,7 @@ namespace ClassicUO.Game.Managers
                 volume = 0;
             }
 
-            UOSound sound = (UOSound)Client.Game.UO.Sounds.GetSound(index);
+            UOSound sound = GetSound(index);
 
             if (sound != null && sound.Play(Time.Ticks, volume, distanceFactor))
             {
@@ -157,6 +165,10 @@ namespace ClassicUO.Game.Managers
                 _currentSounds.AddLast(sound);
             }
         }
+
+        private static UOSound GetSound(int index) =>
+            (UOSound)(Client.Game.UO.Sounds.GetSound(index)
+                ?? Client.Game.UO.Sounds.GetSound(SpellEffectSounds.Fallback(index)));
 
         public void PlayMusic(int music, bool iswarmode = false, bool is_login = false)
         {
@@ -201,22 +213,48 @@ namespace ClassicUO.Game.Managers
                 return;
             }
 
-            Sound m = Client.Game.UO.Sounds.GetMusic(music);
+            UOMusic classic = GetClassicMusic(music);
+            var track = classic ?? (UOMusic)Client.Game.UO.Sounds.GetMusic(music);
 
-            if (m == null && _currentMusic[0] != null)
+            if (track == null && _currentMusic[0] != null)
             {
                 StopMusic();
             }
-            else if (m != null && (m != _currentMusic[0] || iswarmode))
+            else if (track != null && (track != _currentMusic[0] || iswarmode))
             {
                 StopMusic();
 
                 int idx = iswarmode ? 1 : 0;
                 _currentMusicIndices[idx] = music;
-                _currentMusic[idx] = (UOMusic) m;
-
-                _currentMusic[idx].Play(Time.Ticks, volume);
+                _currentMusic[idx] = track;
+                if (!track.Play(Time.Ticks, volume) && classic != null)
+                {
+                    StopMusic();
+                    _classicMusic.Remove(music);
+                    _currentMusic[idx] = (UOMusic)Client.Game.UO.Sounds.GetMusic(music);
+                    _currentMusic[idx]?.Play(Time.Ticks, volume);
+                }
             }
+        }
+
+        private UOMusic GetClassicMusic(int index)
+        {
+            var files = Client.Game.UO.FileManager;
+            if (!Settings.GlobalSettings.SanctuaryClassicMidi || !files.Sounds.TryGetMusicData(index, out string name, out bool loop))
+                return null;
+
+            if (_classicMusic.TryGetValue(index, out UOMusic track))
+                return track;
+
+            string path = files.GetUOFilePath($"Music/Classic/{index}.mp3");
+            return File.Exists(path) ? _classicMusic[index] = new UOMusic(index, name, loop, path) : null;
+        }
+
+        public void RefreshSoundtrack()
+        {
+            int slot = _currentMusic[1] != null ? 1 : 0;
+            if (_currentMusic[slot] != null)
+                PlayMusic(_currentMusicIndices[slot], iswarmode: slot == 1);
         }
 
         public void UpdateCurrentMusicVolume(bool isLogin = false)
@@ -312,6 +350,7 @@ namespace ClassicUO.Game.Managers
 
         public void Update()
         {
+            Speech.Update();
             if (!_canReproduceAudio)
             {
                 return;
@@ -347,9 +386,11 @@ namespace ClassicUO.Game.Managers
             {
                 LinkedListNode<UOSound> next = first.Next;
 
-                if (!first.Value.IsPlaying(Time.Ticks))
+                var sound = first.Value;
+                // The audio queue can finish after the game's estimated end time.
+                if (!sound.IsPlaying(Time.Ticks, waitForBuffer: SpellEffectSounds.IsCustomCue(sound.Index)))
                 {
-                    first.Value.Stop();
+                    sound.Stop();
                     _currentSounds.Remove(first);
                 }
 

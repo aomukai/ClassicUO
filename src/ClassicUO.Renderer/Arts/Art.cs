@@ -6,14 +6,18 @@ using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 
 namespace ClassicUO.Renderer.Arts
 {
     public sealed class Art
     {
+        private const int AtlasSize = 4096;
         private readonly SpriteInfo[] _spriteInfos;
+        private readonly Dictionary<uint, SpriteInfo> _scale2xSprites = new();
         private readonly TextureAtlas _atlas;
         private readonly PixelPicker _picker = new PixelPicker();
+        private readonly PixelPicker _scale2xPicker = new PixelPicker();
         private readonly Rectangle[] _realArtBounds;
         private readonly ArtLoader _artLoader;
         private readonly HuesLoader _huesLoader;
@@ -22,7 +26,7 @@ namespace ClassicUO.Renderer.Arts
         {
             _artLoader = artLoader;
             _huesLoader = huesLoader;
-            _atlas = new TextureAtlas(device, 4096, 4096, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, AtlasSize, AtlasSize, SurfaceFormat.Color);
             _spriteInfos = new SpriteInfo[_artLoader.File.Entries.Length];
             _realArtBounds = new Rectangle[_spriteInfos.Length];
         }
@@ -33,6 +37,8 @@ namespace ClassicUO.Renderer.Arts
             Array.Clear(_spriteInfos);
             Array.Clear(_realArtBounds);
             _picker.Clear();
+            _scale2xSprites.Clear();
+            _scale2xPicker.Clear();
         }
 
         public ref readonly SpriteInfo GetLand(uint idx)
@@ -40,6 +46,69 @@ namespace ClassicUO.Renderer.Arts
 
         public ref readonly SpriteInfo GetArt(uint idx)
             => ref Get(idx + 0x4000);
+
+        public SpriteInfo GetScale2xArt(uint idx)
+        {
+            if (idx >= _spriteInfos.Length - 0x4000)
+            {
+                return SpriteInfo.Empty;
+            }
+
+            if (_scale2xSprites.TryGetValue(idx, out var sprite))
+            {
+                return sprite;
+            }
+
+            var art = _artLoader.GetArt(idx + 0x4000);
+            int width = art.Width * 2;
+            int height = art.Height * 2;
+            if (!art.Pixels.IsEmpty && width > 0 && height > 0 && width <= AtlasSize && height <= AtlasSize)
+            {
+                uint[] buffer = ArrayPool<uint>.Shared.Rent(width * height);
+                try
+                {
+                    var pixels = buffer.AsSpan(0, width * height);
+                    Scale2x(art.Pixels, art.Width, art.Height, pixels);
+                    sprite.Texture = _atlas.AddSprite(pixels, width, height, out sprite.UV);
+                    _scale2xPicker.Set(idx, width, height, pixels);
+                }
+                finally
+                {
+                    ArrayPool<uint>.Shared.Return(buffer);
+                }
+            }
+
+            _scale2xSprites.Add(idx, sprite);
+            return sprite;
+        }
+
+        public bool Scale2xPixelCheck(uint idx, int x, int y) => _scale2xPicker.Get(idx, x, y);
+
+        private static void Scale2x(ReadOnlySpan<uint> source, int width, int height, Span<uint> output)
+        {
+            int stride = width * 2;
+            for (int y = 0; y < height; y++)
+            {
+                int row = y * width;
+                int above = Math.Max(0, y - 1) * width;
+                int below = Math.Min(height - 1, y + 1) * width;
+                for (int x = 0; x < width; x++)
+                {
+                    uint center = source[row + x];
+                    uint north = source[above + x];
+                    uint west = source[row + Math.Max(0, x - 1)];
+                    uint east = source[row + Math.Min(width - 1, x + 1)];
+                    uint south = source[below + x];
+                    bool corner = north != south && west != east;
+                    int topLeft = y * 2 * stride + x * 2;
+
+                    output[topLeft] = corner && west == north ? west : center;
+                    output[topLeft + 1] = corner && north == east ? east : center;
+                    output[topLeft + stride] = corner && west == south ? west : center;
+                    output[topLeft + stride + 1] = corner && south == east ? east : center;
+                }
+            }
+        }
 
         private ref readonly SpriteInfo Get(uint idx)
         {

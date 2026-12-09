@@ -10,6 +10,7 @@ namespace ClassicUO.Game.UI.Controls
     internal class Label : Control
     {
         private readonly RenderedText _gText;
+        private readonly float _scale;
 
         public Label
         (
@@ -20,9 +21,11 @@ namespace ClassicUO.Game.UI.Controls
             byte font = 0xFF,
             FontStyle style = FontStyle.None,
             TEXT_ALIGN_TYPE align = TEXT_ALIGN_TYPE.TS_LEFT,
-            bool ishtml = false
+            bool ishtml = false,
+            float scale = 1f
         )
         {
+            _scale = scale;
             _gText = RenderedText.Create
             (
                 text,
@@ -31,13 +34,12 @@ namespace ClassicUO.Game.UI.Controls
                 isunicode,
                 style,
                 align,
-                maxwidth,
+                (int)(maxwidth / scale),
                 isHTML: ishtml
             );
 
             AcceptMouseInput = false;
-            Width = _gText.Width;
-            Height = _gText.Height;
+            Measure();
         }
 
         public Label(List<string> parts, string[] lines) : this
@@ -60,8 +62,7 @@ namespace ClassicUO.Game.UI.Controls
             set
             {
                 _gText.Text = value;
-                Width = _gText.Width;
-                Height = _gText.Height;
+                Measure();
             }
         }
 
@@ -84,6 +85,12 @@ namespace ClassicUO.Game.UI.Controls
 
         public bool Unicode => _gText.IsUnicode;
 
+        private void Measure()
+        {
+            Width = (int)System.Math.Ceiling(_gText.Width * _scale);
+            Height = (int)System.Math.Ceiling(_gText.Height * _scale);
+        }
+
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
             if (IsDisposed)
@@ -91,7 +98,7 @@ namespace ClassicUO.Game.UI.Controls
                 return false;
             }
 
-            renderLists.AddGumpNoAtlas(_gText, x, y, layerDepthRef, Alpha);
+            renderLists.AddGumpNoAtlas(_gText, x, y, layerDepthRef, Alpha, scale: _scale);
 
             return base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
         }

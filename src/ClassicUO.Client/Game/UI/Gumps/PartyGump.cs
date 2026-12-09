@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 
+using System;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.UI.Controls;
@@ -11,8 +12,11 @@ namespace ClassicUO.Game.UI.Gumps
 {
     internal class PartyGump : Gump
     {
+        private readonly Label[] _rosterNames;
+
         public PartyGump(World world, int x, int y, bool canloot) : base(world, 0, 0)
         {
+            _rosterNames = new Label[world.Party.Members.Length];
             X = x;
             Y = y;
             CanLoot = canloot;
@@ -22,6 +26,11 @@ namespace ClassicUO.Game.UI.Gumps
             CanCloseWithRightClick = true;
 
             BuildGump();
+            if (ClassCombatClient.Enabled)
+            {
+                X = Math.Max(0, (Client.Game.ClientBounds.Width - Width) / 2);
+                Y = Math.Max(26, (Client.Game.ClientBounds.Height - Height) / 2);
+            }
         }
 
         public bool CanLoot;
@@ -33,8 +42,93 @@ namespace ClassicUO.Game.UI.Gumps
             BuildGump();
         }
 
+        public override void Update()
+        {
+            base.Update();
+
+            // A roster packet can arrive before the client has resolved the members' names.
+            for (int i = 0; i < _rosterNames.Length; i++)
+            {
+                if (_rosterNames[i] is { IsDisposed: false } label)
+                {
+                    string name = World.Party.Members[i]?.Name ?? "…";
+                    if (label.Text != name)
+                        label.Text = name;
+                }
+            }
+        }
+
+        private void BuildBronzeGump()
+        {
+            Array.Clear(_rosterNames);
+            const int width = 520;
+            var party = World.Party;
+            bool inParty = party.Leader != 0;
+            bool leader = party.Leader == World.Player.Serial;
+            int members = 0;
+            foreach (var member in party.Members)
+                if (member != null && member.Serial != 0)
+                    members++;
+
+            Width = width;
+            Height = inParty ? Math.Max(226, 76 + 24 * members + 98) : 192;
+            WantUpdateSize = false;
+            Y = Math.Clamp(Y, 0, Math.Max(0, Client.Game.ClientBounds.Height - Height));
+            Add(new SanctuaryBackdrop("character-frame", Width, Height));
+            Add(new Label("Party", true, 0x0481, font: 0) { X = 26, Y = 10 });
+
+            void Button(int x, int y, int w, string caption, int action, bool primary = false) =>
+                Add(new SanctuarySheetButton(x, y, w, caption, () => OnButtonClick(action), primary));
+
+            if (!inParty)
+            {
+                Add(new Label(ResGumps.YouAreNotInAParty, true, 0x0481, font: 1) { X = 26, Y = 63 });
+                Button(26, 138, 124, "Invite member", (int)Buttons.Add, true);
+                Button(420, 138, 74, "Close", (int)Buttons.Cancel);
+                return;
+            }
+
+            Add(new Label("Members", true, 0x0035, font: 1) { X = 26, Y = 61 });
+            int y = 81;
+            for (int i = 0; i < party.Members.Length; i++)
+            {
+                var member = party.Members[i];
+                if (member == null || member.Serial == 0)
+                    continue;
+
+                Add(new Line(24, y + 22, 470, 1, 0xFF253049) { AcceptMouseInput = false });
+                _rosterNames[i] = Add(new Label(member.Name ?? "…", true, 0x0481, maxwidth: 237, font: 1,
+                    style: FontStyle.CropTexture) { X = 26, Y = y + 3 });
+                if (member.Serial == party.Leader)
+                    Add(new Label("Leader", true, 0x0035, font: 1) { X = 265, Y = y + 3 });
+                if (member.Serial != World.Player.Serial)
+                {
+                    Button(354, y - 2, 64, "Tell", (int)Buttons.TellMember + i);
+                    if (leader)
+                        Button(422, y - 2, 72, "Kick", (int)Buttons.KickMember + i);
+                }
+                y += 24;
+            }
+
+            int actions = Height - 74;
+            Button(26, actions, 132, "Party message", (int)Buttons.SendMessage);
+            if (leader)
+                Button(166, actions, 124, "Invite member", (int)Buttons.Add);
+            Button(362, actions, 132, leader ? "Disband party" : "Leave party", (int)Buttons.Leave);
+
+            Button(26, actions + 34, 205, CanLoot ? "Party can loot me" : "Party cannot loot me", (int)Buttons.LootType);
+            Button(344, actions + 34, 72, "Cancel", (int)Buttons.Cancel);
+            Button(422, actions + 34, 72, "Apply", (int)Buttons.OK, true);
+        }
+
         private void BuildGump()
         {
+            if (ClassCombatClient.Enabled)
+            {
+                BuildBronzeGump();
+                return;
+            }
+
             Add
             (
                 new ResizePic(0x0A28)

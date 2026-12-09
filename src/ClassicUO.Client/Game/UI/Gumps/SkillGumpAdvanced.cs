@@ -163,7 +163,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             PropertyInfo pi = typeof(Skill).GetProperty(_sortField);
             List<Skill> sortSkills = new List<Skill>(
-                World.Player.Skills.OrderBy(x => pi.GetValue(x, null))
+                World.Player.Skills.Where(x => Sanctuary.TradeSkills.Includes(x.Index)).OrderBy(x => pi.GetValue(x, null))
             );
 
             if (_sortAsc)
@@ -342,39 +342,6 @@ namespace ClassicUO.Game.UI.Gumps
                         break;
                 }
             };
-        }
-
-        protected override void OnDragBegin(int x, int y)
-        {
-            if (_skill.IsClickable && Mouse.LButtonPressed)
-            {
-                GetSpellFloatingButton(_skill.Index)?.Dispose();
-
-                ref readonly var gumpInfo = ref Client.Game.UO.Gumps.GetGump(0x24B8);
-
-                SkillButtonGump skillButtonGump = new SkillButtonGump(
-                    _gump.World,
-                    _skill,
-                    Mouse.LClickPosition.X + (gumpInfo.UV.Width >> 1),
-                    Mouse.LClickPosition.Y + (gumpInfo.UV.Height >> 1)
-                );
-
-                UIManager.Add(skillButtonGump);
-                UIManager.AttemptDragControl(skillButtonGump, true);
-            }
-        }
-
-        private static SkillButtonGump GetSpellFloatingButton(int id)
-        {
-            for (LinkedListNode<Gump> i = UIManager.Gumps.Last; i != null; i = i.Previous)
-            {
-                if (i.Value is SkillButtonGump g && g.SkillID == id)
-                {
-                    return g;
-                }
-            }
-
-            return null;
         }
 
         public override void OnButtonClick(int buttonID)

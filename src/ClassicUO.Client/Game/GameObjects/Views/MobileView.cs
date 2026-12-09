@@ -4,12 +4,14 @@ using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Input;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
+using Sanctuary;
 
 namespace ClassicUO.Game.GameObjects
 {
@@ -23,11 +25,120 @@ namespace ClassicUO.Game.GameObjects
         private static int _startCharacterFeetY;
         private static int _characterFrameHeight;
 
+        private ushort _summonFrame;
+        private Point _summonOffset;
+        private Vector3 _summonTile;
+        private ushort _boneBarrierGraphic;
+        private ushort _weaponHex;
+        private Layer _weaponHexLayer;
+        private uint _weaponHexStart;
+        private long _weaponHexUntil;
+
+        // Skull displacement from idle in each native skeleton attack frame.
+        // The sword-and-shield skeleton shares the bare skeleton's body poses.
+        private static readonly Point[,] SkeletonAttackOffsets =
+        {
+            { new(4, -2), new(4, 6), new(5, 10), new(1, 1) },
+            { new(6, 0), new(-6, 6), new(-8, 10), new(0, 1) },
+            { new(6, 2), new(-11, 3), new(-15, 5), new(0, 0) },
+            { new(1, 3), new(-12, -2), new(-15, 0), new(-2, 0) },
+            { new(-4, 2), new(-4, -5), new(-5, -4), new(-1, -1) }
+        };
+
+        internal void SetWeaponHex(ushort graphic, Layer layer, int duration)
+        {
+            if (duration <= 0)
+            {
+                if (_weaponHex == graphic) { _weaponHex = 0; }
+                return;
+            }
+            if (_weaponHex != graphic) { _weaponHexStart = Time.Ticks; }
+            _weaponHex = graphic;
+            _weaponHexLayer = layer;
+            _weaponHexUntil = (long)Time.Ticks + duration;
+        }
+
+        internal void SetBoneBarrierAppearance(ushort graphic)
+        {
+            if (Client.Game.UO.Arts.GetArt(graphic).Texture != null)
+            {
+                _boneBarrierGraphic = graphic;
+            }
+        }
+
+        private const int AvoidanceMilliseconds = 200;
+        private uint _avoidanceStart;
+        private Vector2 _avoidanceOffset;
+
+        internal void BeginAvoidance(ushort graphic)
+        {
+            if (IsDead || FindItemByLayer(Layer.Mount) != null)
+            {
+                return;
+            }
+
+            int turn = graphic == SpellEffectGraphics.DodgeFlash ? 4 : 2;
+            double angle = ((int)(Direction & Direction.Mask) + turn - 1) * Math.PI / 4;
+            _avoidanceOffset = new Vector2((float)(Math.Cos(angle) * 9), (float)(Math.Sin(angle) * 5));
+            _avoidanceStart = Time.Ticks;
+        }
+
+        private Point GetAvoidanceOffset()
+        {
+            uint elapsed = Time.Ticks - _avoidanceStart;
+            if (elapsed >= AvoidanceMilliseconds || IsDead || Steps.Count > 0)
+            {
+                return Point.Zero;
+            }
+
+            double amount = Math.Sin(Math.PI * elapsed / AvoidanceMilliseconds);
+            return new Point((int)Math.Round(_avoidanceOffset.X * amount),
+                (int)Math.Round(_avoidanceOffset.Y * amount));
+        }
+
+        internal void SetSummonFrame(ushort graphic, int x, int y, Vector3 tile)
+        {
+            if (SpellEffectGraphics.IsHiddenSummonFrame(graphic) || Client.Game.UO.Arts.GetArt(graphic).Texture != null)
+            {
+                _summonFrame = graphic;
+                _summonOffset = new Point(x, y);
+                _summonTile = tile;
+            }
+        }
+
+        private Point GetSummonOffset()
+        {
+            if (!SpellEffectGraphics.IsBladeSentinelBody(_summonFrame)) { return _summonOffset; }
+            int dx = (int)_summonTile.X - X, dy = (int)_summonTile.Y - Y;
+            return _summonOffset + new Point((dx - dy) * 22, (dx + dy) * 22 - ((int)_summonTile.Z - Z) * 4);
+        }
+
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
         {
             if (IsDestroyed || !AllowedToDraw)
             {
                 return false;
+            }
+
+            if (_summonFrame != 0)
+            {
+                if (!SpellEffectGraphics.IsHiddenSummonFrame(_summonFrame))
+                {
+                    Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, 1f);
+                    Point offset = GetSummonOffset();
+                    DrawStaticRotated(batcher, _summonFrame, posX + offset.X, posY + offset.Y,
+                        0f, hue, depth + offset.Y / 44f);
+                }
+                return true;
+            }
+
+            if (_boneBarrierGraphic != 0)
+            {
+                ref readonly var art = ref Client.Game.UO.Arts.GetArt(_boneBarrierGraphic);
+                FrameInfo = new Rectangle(art.UV.Width / 2, art.UV.Height - 25, art.UV.Width, art.UV.Height);
+                Vector3 hue = ShaderHueTranslator.GetHueVector(0, false, AlphaHue / 255f);
+                DrawStaticRotated(batcher, _boneBarrierGraphic, posX, posY, 0, hue, depth);
+                return true;
             }
 
             bool charSitting = false;
@@ -47,7 +158,14 @@ namespace ClassicUO.Game.GameObjects
             drawX += 22;
             drawY += 22;
 
-            bool hasShadow = !IsDead && !IsHidden && ProfileManager.CurrentProfile.ShadowsEnabled;
+            if (this == World.Player && !IsDead && ClassStatsClient.Ready)
+            {
+                Client.Game.GetScene<GameScene>().AddMealLight(drawX, drawY, ClassStatsClient.Get(Sanctuary.StatField.FoodLight));
+            }
+
+            // The replacement frames already include their own ground shadow.
+            bool hasShadow = !IsDead && !IsHidden && ProfileManager.CurrentProfile.ShadowsEnabled
+                && !Client.Game.UO.FileManager.Animations.HasSuccubusAnimationOverride(Graphic);
 
             if (World.AuraManager.IsEnabled)
             {
@@ -62,13 +180,13 @@ namespace ClassicUO.Game.GameObjects
                 );
             }
 
-            bool isHuman = IsHuman;
+            bool isHuman = IsHuman && DruidFormBody == 0 && !UsesValkyrieBody;
 
             bool isGargoyle =
-                Client.Game.UO.Version >= ClientVersion.CV_7000
+                DruidFormBody == 0 && Client.Game.UO.Version >= ClientVersion.CV_7000
                 && (Graphic == 666 || Graphic == 667 || Graphic == 0x02B7 || Graphic == 0x02B6);
 
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(0, false, AlphaHue / 255f);
+            Vector3 hueVec = ShaderHueTranslator.GetHueVector(0, false, AlphaHue / 255f * NamedOpacity / 255f);
 
             if (
                 ProfileManager.CurrentProfile.HighlightGameObjects
@@ -148,6 +266,17 @@ namespace ClassicUO.Game.GameObjects
                 }
             }
 
+            if (IsDead && (AvatarDialogueClient.IsOwnCompanion(World, this) || AvatarDialogueClient.IsHedgeGhost(World, this)))
+            {
+                overridedHue = 0x0386;
+                hueVec.Z *= 0.45f;
+            }
+
+            // Carry the body and all equipment layers together within the native animation frame.
+            Point avoidance = GetAvoidanceOffset();
+            drawX += avoidance.X;
+            drawY += avoidance.Y;
+
             ProcessSteps(out byte dir);
             byte layerDir = dir;
 
@@ -156,6 +285,7 @@ namespace ClassicUO.Game.GameObjects
             ushort graphic = GetGraphicForAnimation();
             byte animGroup = GetGroupForAnimation(this, graphic, true);
             byte animIndex = AnimIndex;
+            ApplyBossMotion(ref animGroup, ref dir, ref animIndex, ref IsFlipped);
 
             Item mount = FindItemByLayer(Layer.Mount);
             sbyte mountOffsetY = 0;
@@ -346,6 +476,12 @@ namespace ClassicUO.Game.GameObjects
                 charSitting
             );
 
+            if (!IsDead && !SummonBodyAppearance.IsBody(graphic) && Graphic is 50 or 56
+                && SkeletonCosmetics is not (SkeletonAppearance.None or SkeletonAppearance.SwordAndShield))
+            {
+                DrawSkeletonCosmetics(batcher, drawX, drawY, graphic, dir, animGroup, animIndex, hueVec.Z, overridedHue, depth);
+            }
+
             if (!IsEmpty)
             {
                 // draw order built from the layer algorithm (PaperdollOrder), keyed on
@@ -362,6 +498,13 @@ namespace ClassicUO.Game.GameObjects
 
                     if (item == null)
                     {
+                        continue;
+                    }
+
+                    if (layer == Layer.Talisman && BeltLanternGraphics.Matches(item.Graphic))
+                    {
+                        if (item.Graphic == BeltLanternGraphics.Lit && !IsDead)
+                            Client.Game.GetScene<GameScene>().AddSoftLight(drawX, drawY, 132, 0, 1f);
                         continue;
                     }
 
@@ -599,6 +742,130 @@ namespace ClassicUO.Game.GameObjects
             }
         }
 
+        private float SpecialBodyScale => IsDead ? 1f : SkeletonCosmetics switch
+        {
+            SkeletonAppearance.Executioner => 1.28f,
+            SkeletonAppearance.CorruptedHatchling or SkeletonAppearance.Spiderling => SkeletonAppearanceProtocol.SmallBodyScale,
+            SkeletonAppearance.FleetCaptain => 2f,
+            SkeletonAppearance.BloodIncubus => 1.5f,
+            _ => 1f
+        };
+
+        private void DrawSkeletonCosmetics(
+            UltimaBatcher2D batcher, int x, int y, ushort body, byte direction, byte group, byte index,
+            float alpha, ushort highlight, float depth
+        )
+        {
+            var animations = Client.Game.UO.Animations;
+            var bodyFrames = animations.GetAnimationFrames(body, group, direction, out _, out _);
+            if (bodyFrames.IsEmpty)
+            {
+                return;
+            }
+
+            int bodyFrameCount = bodyFrames.Length;
+            // Native monster and equipment sequences have different frame counts.
+            var phase = Math.Min(index, bodyFrameCount - 1) / (float)Math.Max(1, bodyFrameCount - 1);
+            var motion = (HighAnimationGroup)group;
+            bool mage = SkeletonCosmetics is >= SkeletonAppearance.MageHat and <= SkeletonAppearance.MageRobe
+                or SkeletonAppearance.BlackRobe or SkeletonAppearance.Jester;
+            var pose = motion switch
+            {
+                HighAnimationGroup.Walk => PeopleAnimationGroup.WalkUnarmed,
+                HighAnimationGroup.Attack1 or HighAnimationGroup.Attack2 or HighAnimationGroup.Attack3 or HighAnimationGroup.Cast
+                    => mage ? PeopleAnimationGroup.CastDirected : PeopleAnimationGroup.AttackOnehanded,
+                HighAnimationGroup.GetHit1 or HighAnimationGroup.GetHit2 or HighAnimationGroup.GetHit3 => PeopleAnimationGroup.GetHit,
+                _ => PeopleAnimationGroup.Stand
+            };
+            var flip = IsFlipped ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+            // The skeleton's neck sits farther forward than a human's in the side views.
+            int headShift = direction switch { 0 => 4, 1 => 0, 2 => -2, 3 => -6, _ => -4 };
+            bool lunging = motion == HighAnimationGroup.Attack1;
+            var fittedOffset = lunging ? SkeletonAttackOffsets[direction, Math.Min(index, (byte)3)] : Point.Zero;
+            var clothingPose = lunging ? PeopleAnimationGroup.Stand : pose;
+            const ushort MageClothHue = 0x04E3;
+            const ushort HythlothClothHue = 0x0455;
+
+            void DrawGear(ushort item, PeopleAnimationGroup gearPose, int dx, int dy, float scale, ushort dye, float layer)
+            {
+                var tiles = Client.Game.UO.FileManager.TileData.StaticData;
+                if (item >= tiles.Length || tiles[item].AnimID == 0)
+                {
+                    return;
+                }
+
+                ushort animation = tiles[item].AnimID;
+                var frames = animations.GetAnimationFrames(animation, (byte)gearPose, direction, out _, out _, true);
+                if (frames.IsEmpty)
+                {
+                    return;
+                }
+
+                ref var sprite = ref frames[(int)Math.Round(phase * (frames.Length - 1))];
+                if (sprite.Texture == null)
+                {
+                    return;
+                }
+
+                int anchorX = IsFlipped ? sprite.UV.Width - sprite.Center.X : sprite.Center.X;
+                int anchorY = sprite.UV.Height + sprite.Center.Y;
+                var position = new Vector2(x + (IsFlipped ? -dx : dx) - anchorX * scale, y + dy - anchorY * scale);
+                var ink = ShaderHueTranslator.GetHueVector(highlight == 0 ? dye : highlight, false, alpha);
+                batcher.Draw(sprite.Texture, position, sprite.UV, ink, 0f, Vector2.Zero, scale, flip, depth + layer);
+            }
+
+            switch (SkeletonCosmetics)
+            {
+                case SkeletonAppearance.Sword:
+                    DrawGear(0x0F5E, pose == PeopleAnimationGroup.WalkUnarmed ? PeopleAnimationGroup.WalkArmed : pose, 0, -1, 1f, 0, 2f);
+                    break;
+                case SkeletonAppearance.ArmouredWarrior:
+                    DrawGear(0x13BF, clothingPose, headShift / 2 + fittedOffset.X * 4 / 5, -5 + fittedOffset.Y, 0.9f, 0, 2f);
+                    break;
+                case SkeletonAppearance.BlackRobe:
+                    DrawGear(0x1F03, clothingPose, headShift / 2 + fittedOffset.X * 3 / 4, -2 + fittedOffset.Y / 2, 1f, HythlothClothHue, 2f);
+                    break;
+                case SkeletonAppearance.Jester:
+                    DrawGear(0x171C, clothingPose, headShift + fittedOffset.X, -6 + fittedOffset.Y, 1f, 0x0481, 4f);
+                    break;
+                case SkeletonAppearance.Bow:
+                case SkeletonAppearance.Crossbow:
+                    bool crossbow = SkeletonCosmetics == SkeletonAppearance.Crossbow;
+                    var bowPose = lunging
+                        ? (crossbow ? PeopleAnimationGroup.AttackCrossbow : PeopleAnimationGroup.AttackBow)
+                        : pose == PeopleAnimationGroup.WalkUnarmed ? PeopleAnimationGroup.WalkArmed : pose;
+                    DrawGear(crossbow ? (ushort)0x0F50 : (ushort)0x13B2, bowPose, fittedOffset.X, -2 + fittedOffset.Y, 1f, 0, 3f);
+                    break;
+                case SkeletonAppearance.Mace:
+                    DrawGear(0x0F5C, pose == PeopleAnimationGroup.WalkUnarmed ? PeopleAnimationGroup.WalkArmed : pose, 0, -1, 1f, 0, 3f);
+                    break;
+                case SkeletonAppearance.Executioner:
+                    var axePose = lunging ? PeopleAnimationGroup.AttackTwohandedDown
+                        : pose == PeopleAnimationGroup.WalkUnarmed ? PeopleAnimationGroup.WalkArmed : pose;
+                    DrawGear(0x0F45, axePose, fittedOffset.X, -1 + fittedOffset.Y, 1.28f, 0, 3f);
+                    break;
+                case SkeletonAppearance.MageHat:
+                case SkeletonAppearance.MageStaff:
+                case SkeletonAppearance.MageRobe:
+                    if (SkeletonCosmetics == SkeletonAppearance.MageRobe)
+                    {
+                        DrawGear(0x1F03, clothingPose, headShift / 2 + fittedOffset.X * 3 / 4, -2 + fittedOffset.Y / 2, 1f, MageClothHue, 2f);
+                    }
+                    if (SkeletonCosmetics >= SkeletonAppearance.MageStaff)
+                    {
+                        var staffPose = pose switch
+                        {
+                            PeopleAnimationGroup.WalkUnarmed => PeopleAnimationGroup.WalkArmed,
+                            PeopleAnimationGroup.CastDirected => PeopleAnimationGroup.AttackTwohandedJab,
+                            _ => pose
+                        };
+                        DrawGear(0x13F8, staffPose, direction == 3 ? 3 : 0, -2, 0.93f, 0, 3f);
+                    }
+                    DrawGear(0x1718, clothingPose, headShift + fittedOffset.X, -6 + fittedOffset.Y, 1f, MageClothHue, 4f);
+                    break;
+            }
+        }
+
         private static bool GetTexture(
             ushort graphic,
             byte animGroup,
@@ -699,6 +966,14 @@ namespace ClassicUO.Game.GameObjects
 
             ref var spriteInfo = ref frames[frameIndex % frames.Length];
 
+            bool druidForm = entity == null && id == owner.DruidFormBody;
+            bool summonBody = entity == null && SummonBodyAppearance.IsBody(id);
+            bool scaleEquipment = owner.SkeletonCosmetics is SkeletonAppearance.FleetCaptain or SkeletonAppearance.BloodIncubus;
+            float scale = druidForm ? owner.DruidFormScale
+                : entity == null || scaleEquipment ? owner.SpecialBodyScale : 1f;
+            bool spectral = !owner.IsDead && owner.SkeletonCosmetics is SkeletonAppearance.ShameGhost or SkeletonAppearance.FleetCaptain;
+            int anchorX = (int)Math.Round((mirror ? spriteInfo.UV.Width - spriteInfo.Center.X : spriteInfo.Center.X) * scale);
+            int anchorY = (int)Math.Round((spriteInfo.UV.Height + spriteInfo.Center.Y) * scale);
             if (spriteInfo.Texture == null)
             {
                 if (!(charIsSitting && entity == null && !hasShadow))
@@ -709,27 +984,22 @@ namespace ClassicUO.Game.GameObjects
                 goto SKIP;
             }
 
-            if (mirror)
-            {
-                x -= spriteInfo.UV.Width - spriteInfo.Center.X;
-            }
-            else
-            {
-                x -= spriteInfo.Center.X;
-            }
-
-            y -= spriteInfo.UV.Height + spriteInfo.Center.Y;
+            x -= anchorX;
+            y -= anchorY;
 
             SKIP:
 
             if (hasShadow)
             {
+                if (spectral)
+                    return;
                 batcher.DrawShadow(
                     spriteInfo.Texture,
                     new Vector2(x, y),
                     spriteInfo.UV,
                     mirror,
-                    depth
+                    depth,
+                    scale
                 );
             }
             else
@@ -739,7 +1009,7 @@ namespace ClassicUO.Game.GameObjects
 
                 if (hue == 0)
                 {
-                    hue = entity?.Hue ?? owner.Hue;
+                    hue = druidForm || summonBody ? (ushort)0 : entity?.Hue ?? owner.Hue;
                     partialHue = !isMount && entity != null && entity.ItemData.IsPartialHue;
 
                     if ((hue & 0x8000) != 0)
@@ -761,7 +1031,7 @@ namespace ClassicUO.Game.GameObjects
                     }
                 }
 
-                hueVec = ShaderHueTranslator.GetHueVector(hue, partialHue, hueVec.Z);
+                hueVec = ShaderHueTranslator.GetHueVector(hue, partialHue, spectral ? hueVec.Z * 0.62f : hueVec.Z);
 
                 if (spriteInfo.Texture != null)
                 {
@@ -803,24 +1073,36 @@ namespace ClassicUO.Game.GameObjects
                                 hueVec,
                                 0f,
                                 Vector2.Zero,
-                                1f,
+                                scale,
                                 mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
                                 depth + 1f + (i * tiles)
                             );
 
-                            pos.Y += rect.Height;
+                            pos.Y += rect.Height * scale;
                             rect.Y += rect.Height;
                             rect.Height = remains;
                             remains -= rect.Height;
                         }
                     }
 
-                    int xx = -spriteInfo.Center.X;
-                    int yy = -(spriteInfo.UV.Height + spriteInfo.Center.Y + 3);
+                    int xx = -anchorX;
+                    int yy = -anchorY - 3;
+                    int width = (int)Math.Ceiling(spriteInfo.UV.Width * scale);
+                    int height = (int)Math.Ceiling(spriteInfo.UV.Height * scale);
 
-                    if (mirror)
+                    if (isEquip && entity.Layer == owner._weaponHexLayer && entity.ItemData.IsWeapon
+                        && owner._weaponHex != 0 && owner._weaponHexUntil > Time.Ticks && !owner.IsDead && !owner.IsHidden)
                     {
-                        xx = -(spriteInfo.UV.Width - spriteInfo.Center.X);
+                        int phase = (int)((Time.Ticks - owner._weaponHexStart) / 122 % SpellEffectGraphics.WeaponHexFrames);
+                        ref readonly var glow = ref Client.Game.UO.Arts.GetArt((ushort)(owner._weaponHex + phase));
+                        if (glow.Texture != null)
+                        {
+                            // Center the glow on the actual animated equipment sprite.
+                            var where = new Vector2(x + (width - glow.UV.Width) / 2f, y + (height - glow.UV.Height) / 2f);
+                            var ink = ShaderHueTranslator.GetHueVector(0, false, owner.AlphaHue / 255f);
+                            batcher.Draw(glow.Texture, where, glow.UV, ink, 0f, Vector2.Zero, 1,
+                                mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None, depth + 3.1f);
+                        }
                     }
 
                     if (xx < owner.FrameInfo.X)
@@ -833,14 +1115,14 @@ namespace ClassicUO.Game.GameObjects
                         owner.FrameInfo.Y = yy;
                     }
 
-                    if (owner.FrameInfo.Width < xx + spriteInfo.UV.Width)
+                    if (owner.FrameInfo.Width < xx + width)
                     {
-                        owner.FrameInfo.Width = xx + spriteInfo.UV.Width;
+                        owner.FrameInfo.Width = xx + width;
                     }
 
-                    if (owner.FrameInfo.Height < yy + spriteInfo.UV.Height)
+                    if (owner.FrameInfo.Height < yy + height)
                     {
-                        owner.FrameInfo.Height = yy + spriteInfo.UV.Height;
+                        owner.FrameInfo.Height = yy + height;
                     }
                 }
 
@@ -974,7 +1256,33 @@ namespace ClassicUO.Game.GameObjects
 
         public override bool CheckMouseSelection()
         {
-            Point position = RealScreenPosition;
+            if (ClickThroughSummon && !World.TargetManager.IsTargeting && !Keyboard.Ctrl)
+            {
+                return false;
+            }
+
+            if (IsWardProtectedLazarus || Sanctuary.RavenAppearance.IsFlock(Graphic)) { return false; }
+            if (_summonFrame == SpellEffectGraphics.SentryModelGone) { return false; }
+            if (SpellEffectGraphics.IsBladeSentinelBody(_summonFrame) || SpellEffectGraphics.IsSentryModelFrame(_summonFrame))
+            {
+                var arts = Client.Game.UO.Arts;
+                ref readonly var art = ref arts.GetArt(_summonFrame);
+                Point origin = RealScreenPosition + GetSummonOffset() + new Point(22 - art.UV.Width / 2, 44 - art.UV.Height);
+                Point mouse = SelectedObject.TranslatedMousePositionByViewport;
+                return arts.PixelCheck(_summonFrame, mouse.X - origin.X, mouse.Y - origin.Y);
+            }
+
+            if (_boneBarrierGraphic != 0)
+            {
+                if (_boneBarrierGraphic == SpellEffectGraphics.BoneBarrierRubble) { return false; }
+                var arts = Client.Game.UO.Arts;
+                ref readonly var art = ref arts.GetArt(_boneBarrierGraphic);
+                Point origin = RealScreenPosition + new Point(22 - art.UV.Width / 2, 44 - art.UV.Height);
+                Point mouse = SelectedObject.TranslatedMousePositionByViewport;
+                return arts.PixelCheck(_boneBarrierGraphic, mouse.X - origin.X, mouse.Y - origin.Y);
+            }
+
+            Point position = RealScreenPosition + GetAvoidanceOffset();
             position.Y -= 3;
             position.X += (int)Offset.X + 22;
             position.Y += (int)(Offset.Y - Offset.Z) + 22;
@@ -983,14 +1291,16 @@ namespace ClassicUO.Game.GameObjects
             r.X = position.X - r.X;
             r.Y = position.Y - r.Y;
 
+            ClassCombatClient.ConsiderSelectionFallback(this, r);
+
             if (!r.Contains(SelectedObject.TranslatedMousePositionByViewport))
             {
                 return false;
             }
 
-            bool isHuman = IsHuman;
+            bool isHuman = IsHuman && DruidFormBody == 0 && !UsesValkyrieBody;
             bool isGargoyle =
-                Client.Game.UO.Version >= ClientVersion.CV_7000
+                DruidFormBody == 0 && Client.Game.UO.Version >= ClientVersion.CV_7000
                 && (Graphic == 666 || Graphic == 667 || Graphic == 0x02B7 || Graphic == 0x02B6);
 
             var animations = Client.Game.UO.Animations;
@@ -1002,9 +1312,12 @@ namespace ClassicUO.Game.GameObjects
             ushort graphic = GetGraphicForAnimation();
             byte animGroup = GetGroupForAnimation(this, graphic, true);
             byte animIndex = AnimIndex;
+            ApplyBossMotion(ref animGroup, ref dir, ref animIndex, ref isFlipped);
 
             byte animGroupBackup = animGroup;
             byte animIndexBackup = animIndex;
+            // Inverse mirroring addresses the last source pixel at width - 1.
+            int mirrorPixelOffset = ClassCombatClient.Enabled ? 1 : 0;
 
             SpriteInfo spriteInfo;
             bool isUop;
@@ -1049,7 +1362,7 @@ namespace ClassicUO.Game.GameObjects
                                     animIndex,
                                     isFlipped
                                         ? x
-                                            + spriteInfo.UV.Width
+                                            + spriteInfo.UV.Width - mirrorPixelOffset
                                             - SelectedObject.TranslatedMousePositionByViewport.X
                                         : SelectedObject.TranslatedMousePositionByViewport.X - x,
                                     SelectedObject.TranslatedMousePositionByViewport.Y - y
@@ -1070,10 +1383,12 @@ namespace ClassicUO.Game.GameObjects
 
             if (GetTexture(graphic, animGroup, ref animIndex, dir, out spriteInfo, out isUop))
             {
-                int x =
-                    position.X
-                    - (isFlipped ? spriteInfo.UV.Width - spriteInfo.Center.X : spriteInfo.Center.X);
-                int y = position.Y - (spriteInfo.UV.Height + spriteInfo.Center.Y);
+                float scale = DruidFormScale * SpecialBodyScale;
+                int x = position.X - (int)Math.Round((isFlipped ? spriteInfo.UV.Width - spriteInfo.Center.X : spriteInfo.Center.X) * scale);
+                int y = position.Y - (int)Math.Round((spriteInfo.UV.Height + spriteInfo.Center.Y) * scale);
+                var mouse = SelectedObject.TranslatedMousePositionByViewport;
+                int pixelX = (int)Math.Floor((mouse.X - x) / scale);
+                int pixelY = (int)Math.Floor((mouse.Y - y) / scale);
 
                 if (
                     animations.PixelCheck(
@@ -1082,12 +1397,8 @@ namespace ClassicUO.Game.GameObjects
                         dir,
                         isUop,
                         animIndex,
-                        isFlipped
-                            ? x
-                                + spriteInfo.UV.Width
-                                - SelectedObject.TranslatedMousePositionByViewport.X
-                            : SelectedObject.TranslatedMousePositionByViewport.X - x,
-                        SelectedObject.TranslatedMousePositionByViewport.Y - y
+                        isFlipped ? spriteInfo.UV.Width - mirrorPixelOffset - pixelX : pixelX,
+                        pixelY
                     )
                 )
                 {
@@ -1146,7 +1457,7 @@ namespace ClassicUO.Game.GameObjects
                                     animIndex,
                                     isFlipped
                                         ? x
-                                            + spriteInfo.UV.Width
+                                            + spriteInfo.UV.Width - mirrorPixelOffset
                                             - SelectedObject.TranslatedMousePositionByViewport.X
                                         : SelectedObject.TranslatedMousePositionByViewport.X - x,
                                     SelectedObject.TranslatedMousePositionByViewport.Y - y

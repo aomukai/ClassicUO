@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+﻿// SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
@@ -10,11 +10,22 @@ using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using System.Collections.Generic;
 using System.Linq;
+using Sanctuary;
 
 namespace ClassicUO.Game.GameObjects
 {
     internal class PlayerMobile : Mobile
     {
+        internal byte SanctuaryFace { get; set; }
+        internal ushort SanctuaryAppearanceTemplate { get; set; }
+        internal (ushort Style, ushort Hue)? SanctuaryHaircut { get; set; }
+        internal bool SanctuaryNpcInteraction { get; set; }
+        internal StoryDiscoveries SanctuaryDiscoveries { get; set; }
+        internal MerydwenJournalState MerydwenJourney { get; set; }
+        internal GrindStage GrindJourney { get; set; }
+        internal byte[] SanctuaryDiscoveryOrder { get; set; } = [];
+        internal uint SanctuaryStoryCompanion { get; set; }
+        internal bool SanctuaryStoryStateReceived { get; set; }
         private readonly Dictionary<BuffIconType, BuffIcon> _buffIcons = new Dictionary<BuffIconType, BuffIcon>();
 
         public PlayerMobile(World world, uint serial) : base(world, serial)
@@ -520,14 +531,17 @@ namespace ClassicUO.Game.GameObjects
         //}
         // #############################################
 
-        public bool Walk(Direction direction, bool run)
+        public bool Walk(Direction direction, bool run, bool forceWalk = false)
         {
-            if (Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
+            if (UIManager.GetGump<SanctuaryCompanionChatGump>() is { LocksMovement: true })
+                return false;
+
+            if (ClassCombatClient.Recovering || Walker.WalkingFailed || Walker.LastStepRequestTime > Time.Ticks || Walker.StepsCount >= Constants.MAX_STEP_COUNT || Client.Game.UO.Version >= ClientVersion.CV_60142 && IsParalyzed)
             {
                 return false;
             }
 
-            run |= ProfileManager.CurrentProfile.AlwaysRun;
+            run = ClassCombatClient.Enabled ? ClassCombatClient.Running && !forceWalk : run || ProfileManager.CurrentProfile.AlwaysRun;
 
             if (SpeedMode >= CharacterSpeedType.CantRun || Stamina <= 1 && !IsDead || IsHidden && ProfileManager.CurrentProfile.AlwaysRunUnlessHidden)
             {
@@ -585,7 +599,7 @@ namespace ClassicUO.Game.GameObjects
                     y = newY;
                     z = newZ;
 
-                    walkTime = (ushort) MovementSpeed.TimeToCompleteMovement(run, IsMounted || SpeedMode == CharacterSpeedType.FastUnmount || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying);
+                    walkTime = (ushort)ClassStatsClient.MovementDelay(run, IsDead, MovementSpeed.TimeToCompleteMovement(run, IsMounted || SpeedMode == CharacterSpeedType.FastUnmount || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying));
                 }
             }
             else
@@ -609,7 +623,7 @@ namespace ClassicUO.Game.GameObjects
                     y = newY;
                     z = newZ;
 
-                    walkTime = (ushort) MovementSpeed.TimeToCompleteMovement(run, IsMounted || SpeedMode == CharacterSpeedType.FastUnmount || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying);
+                    walkTime = (ushort)ClassStatsClient.MovementDelay(run, IsDead, MovementSpeed.TimeToCompleteMovement(run, IsMounted || SpeedMode == CharacterSpeedType.FastUnmount || SpeedMode == CharacterSpeedType.FastUnmountAndCantRun || IsFlying));
                 }
 
                 direction = newDir;

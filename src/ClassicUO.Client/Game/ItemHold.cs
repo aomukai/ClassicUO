@@ -4,6 +4,7 @@ using ClassicUO.Game.Data;
 using ClassicUO.Game.GameObjects;
 using ClassicUO.Assets;
 using Microsoft.Xna.Framework;
+using Sanctuary;
 
 namespace ClassicUO.Game
 {
@@ -56,6 +57,7 @@ namespace ClassicUO.Game
         public bool Dropped { get; set; }
         public bool UpdatedInWorld { get; set; }
         public ref StaticTiles ItemData => ref Client.Game.UO.FileManager.TileData.StaticData[Graphic];
+        public Layer EquipLayer => BeltLanternGraphics.Matches(Graphic) ? Layer.Talisman : (Layer)ItemData.Layer;
 
         public void Set(Item item, ushort amount, Point? offset = null)
         {

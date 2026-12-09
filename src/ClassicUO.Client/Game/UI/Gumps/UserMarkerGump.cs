@@ -28,7 +28,7 @@ namespace ClassicUO.Game.UI.Gumps
         private readonly string[] _icons;
 
         private readonly List<WMapMarker> _markers;
-        private readonly int _markerIdx;
+        private readonly WMapMarker _original;
 
         private const int MAX_CORD_LEN = 10;
         private const int MAX_NAME_LEN = 25;
@@ -36,8 +36,6 @@ namespace ClassicUO.Game.UI.Gumps
         private const int MAP_MIN_CORD = 0;
         private readonly int _mapMaxX;
         private readonly int _mapMaxY;
-
-        private readonly string _userMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
 
         public event EventHandler EditEnd;
 
@@ -56,12 +54,12 @@ namespace ClassicUO.Game.UI.Gumps
             _mapMaxY = Client.Game.UO.FileManager.Maps.MapsDefaultSize[world.MapIndex, 1];
 
             _markers = markers;
-            _markerIdx = markerIdx;
+            _original = isEdit ? markers[markerIdx] : null;
 
             _colors = new[] { "none", "red", "green", "blue", "purple", "black", "yellow", "white" };
             _icons = _markerIcons.Keys.ToArray();
 
-            var markerName = _markerIdx < 0 ? ResGumps.MarkerDefName : _markers[_markerIdx].Name;
+            var markerName = _original?.Name ?? ResGumps.MarkerDefName;
 
             int selectedIcon = Array.IndexOf(_icons, icon);
             if (selectedIcon < 0)
@@ -266,7 +264,14 @@ namespace ClassicUO.Game.UI.Gumps
             if (editedMarker == null)
                 return;
 
-            _markers[_markerIdx] = editedMarker;
+            int index = _markers.IndexOf(_original);
+            if (index < 0)
+            {
+                Dispose();
+                return;
+            }
+            _markers[index] = editedMarker;
+            SaveUserMarkers(_markers);
 
             EditEnd.Raise(editedMarker);
 
@@ -275,7 +280,7 @@ namespace ClassicUO.Game.UI.Gumps
 
         private void AddNewMarker()
         {
-            if (!File.Exists(_userMarkersFilePath))
+            if (!File.Exists(UserMarkersFilePath))
             {
                 return;
             }
@@ -286,10 +291,7 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
-            var newLine = $"{newMarker.X},{newMarker.Y},{newMarker.MapId},{newMarker.Name},{newMarker.MarkerIconName},{newMarker.ColorName},4\r";
-
-            File.AppendAllText(_userMarkersFilePath, newLine);
-
+            File.AppendAllText(UserMarkersFilePath, newMarker.ToMarkerLine() + Environment.NewLine);
             _markers.Add(newMarker);
 
             Dispose();
@@ -313,12 +315,9 @@ namespace ClassicUO.Game.UI.Gumps
                 return null;
             }
 
-            var markerName = _markerName.Text;
-            if (string.IsNullOrEmpty(markerName))
+            var markerName = _markerName.Text.Replace(",", "");
+            if (string.IsNullOrWhiteSpace(markerName))
                 return null;
-
-            if (markerName.Contains(","))
-                markerName = markerName.Replace(",", "");
 
             var mapIdx = World.MapIndex;
             var color = _colors[_colorsCombo.SelectedIndex];
@@ -326,6 +325,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             var marker = new WMapMarker
             {
+                ZoomIndex = _original?.ZoomIndex ?? 4,
                 Name = markerName,
                 X = x,
                 Y = y,

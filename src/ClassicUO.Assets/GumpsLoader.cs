@@ -131,25 +131,31 @@ namespace ClassicUO.Assets
         {
             _ours.Clear();
 
-            string folder = Path.Combine(FileManager.BasePath, "Gumps");
+            LoadFolder(Path.Combine(AppContext.BaseDirectory, "Data", "Sanctuary", "Gumps"));
+            LoadFolder(Path.Combine(FileManager.BasePath, "Gumps"));
+        }
 
+        private void LoadFolder(string folder)
+        {
             if (!Directory.Exists(folder))
             {
                 return;
             }
 
+            int count = 0;
             foreach (string path in Directory.EnumerateFiles(folder, "*.gump"))
             {
                 if (int.TryParse(Path.GetFileNameWithoutExtension(path), out int id)
                     && id >= 0 && id < MAX_GUMP_DATA_INDEX_COUNT)
                 {
                     _ours[id] = path;
+                    count++;
                 }
             }
 
-            if (_ours.Count > 0)
+            if (count > 0)
             {
-                Log.Trace($"{_ours.Count} gump(s) of our own in {folder}");
+                Log.Trace($"{count} gump(s) of our own in {folder}");
             }
         }
 
@@ -222,7 +228,9 @@ namespace ClassicUO.Assets
 
             ref var entry = ref _file.GetValidRefEntry((int)index);
 
-            if (entry.CompressionFlag != CompressionType.ZlibBwt && entry.Width <= 0 && entry.Height <= 0)
+            // A missing entry has no payload even if the shared invalid index has cached art dimensions.
+            if (entry.Length <= 0
+                || (entry.CompressionFlag != CompressionType.ZlibBwt && entry.Width <= 0 && entry.Height <= 0))
             {
                 return default;
             }

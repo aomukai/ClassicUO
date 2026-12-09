@@ -399,6 +399,11 @@ namespace ClassicUO
 
                         break;
 
+                    case "launcherlogin":
+                        CUOEnviroment.LauncherLogin = true;
+
+                        break;
+
                     case "plugins":
                         Settings.GlobalSettings.Plugins = string.IsNullOrEmpty(value) ? new string[0] : value.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
 

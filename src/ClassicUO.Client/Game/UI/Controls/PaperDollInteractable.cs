@@ -12,14 +12,20 @@ using ClassicUO.Assets;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
+using Sanctuary;
 
 namespace ClassicUO.Game.UI.Controls
 {
     internal class PaperDollInteractable : Control
     {
         private readonly PaperDollGump _paperDollGump;
+        private readonly EquipmentAppearance[] _equipment = new EquipmentAppearance[PaperdollOrder.N];
 
+        private BodyAppearance _body;
         private bool _updateUI;
+
+        private readonly record struct BodyAppearance(ushort Graphic, ushort Hue, bool IsFemale);
+        private readonly record struct EquipmentAppearance(uint Serial, ushort Graphic, ushort Hue);
 
         public PaperDollInteractable(int x, int y, uint serial, PaperDollGump paperDollGump)
         {
@@ -37,22 +43,6 @@ namespace ClassicUO.Game.UI.Controls
         {
             base.Update();
 
-            if (_updateUI)
-            {
-                UpdateUI();
-
-                _updateUI = false;
-            }
-        }
-
-        public void SetFakeItem(bool value)
-        {
-            _updateUI = HasFakeItem && !value || !HasFakeItem && value;
-            HasFakeItem = value;
-        }
-
-        private void UpdateUI()
-        {
             if (IsDisposed)
             {
                 return;
@@ -63,53 +53,61 @@ namespace ClassicUO.Game.UI.Controls
             if (mobile == null || mobile.IsDestroyed)
             {
                 Dispose();
-
                 return;
             }
 
+            bool appearanceChanged = CaptureAppearance(mobile);
+            if (_updateUI || appearanceChanged)
+            {
+                _updateUI = false;
+                UpdateUI(mobile);
+            }
+        }
+
+        public void SetFakeItem(bool value)
+        {
+            if (HasFakeItem != value)
+            {
+                HasFakeItem = value;
+                RequestUpdate();
+            }
+        }
+
+        private bool CaptureAppearance(Mobile mobile)
+        {
+            var body = new BodyAppearance(mobile.Graphic, mobile.Hue, mobile.IsFemale);
+            Span<EquipmentAppearance> equipment = stackalloc EquipmentAppearance[PaperdollOrder.N];
+            equipment.Clear();
+
+            // Equipment slots read the live mobile. Keep the figure in sync even when an
+            // appearance update arrives without a paperdoll refresh request.
+            for (LinkedObject entry = mobile.Items; entry != null; entry = entry.Next)
+            {
+                var item = (Item)entry;
+                int layer = (int)item.Layer;
+
+                if (!item.IsDestroyed && layer > 0 && layer < equipment.Length && equipment[layer].Serial == 0)
+                {
+                    equipment[layer] = new EquipmentAppearance(item.Serial, item.Graphic, item.Hue);
+                }
+            }
+
+            if (body == _body && equipment.SequenceEqual(_equipment))
+            {
+                return false;
+            }
+
+            _body = body;
+            equipment.CopyTo(_equipment);
+            return true;
+        }
+
+        private void UpdateUI(Mobile mobile)
+        {
             Clear();
 
             // Add the base gump - the semi-naked paper doll.
-            ushort body;
-            ushort hue = mobile.Hue;
-
-            if (mobile.Graphic == 0x0191 || mobile.Graphic == 0x0193)
-            {
-                body = 0x000D;
-            }
-            else if (mobile.Graphic == 0x025D)
-            {
-                body = 0x000E;
-            }
-            else if (mobile.Graphic == 0x025E)
-            {
-                body = 0x000F;
-            }
-            else if (mobile.Graphic == 0x029A || mobile.Graphic == 0x02B6)
-            {
-                body = 0x029A;
-            }
-            else if (mobile.Graphic == 0x029B || mobile.Graphic == 0x02B7)
-            {
-                body = 0x0299;
-            }
-            else if (mobile.Graphic == 0x04E5)
-            {
-                body = 0xC835;
-            }
-            else if (mobile.Graphic == 0x03DB)
-            {
-                body = 0x000C;
-                hue = 0x03EA;
-            }
-            else if (mobile.IsFemale)
-            {
-                body = 0x000D;
-            }
-            else
-            {
-                body = 0x000C;
-            }
+            var (body, hue) = GetBodyAppearance(mobile.Graphic, mobile.IsFemale, mobile.Hue);
 
             // body
             Add(new GumpPic(0, 0, body, hue) { IsPartialHue = true });
@@ -167,6 +165,9 @@ namespace ClassicUO.Game.UI.Controls
 
                 if (equipItem != null)
                 {
+                    if (layer == Layer.Talisman && BeltLanternGraphics.Matches(equipItem.Graphic))
+                        continue;
+
                     if (Mobile.IsCovered(mobile, layer))
                     {
                         continue;
@@ -310,13 +311,59 @@ namespace ClassicUO.Game.UI.Controls
             _updateUI = true;
         }
 
+        internal static (ushort Body, ushort Hue) GetBodyAppearance(ushort graphic, bool female, ushort skinHue)
+        {
+            ushort body;
+            ushort hue = skinHue;
+
+            if (graphic == 0x0191 || graphic == 0x0193)
+            {
+                body = 0x000D;
+            }
+            else if (graphic == 0x025D)
+            {
+                body = 0x000E;
+            }
+            else if (graphic == 0x025E)
+            {
+                body = 0x000F;
+            }
+            else if (graphic == 0x029A || graphic == 0x02B6)
+            {
+                body = 0x029A;
+            }
+            else if (graphic == 0x029B || graphic == 0x02B7)
+            {
+                body = 0x0299;
+            }
+            else if (graphic == 0x04E5)
+            {
+                body = 0xC835;
+            }
+            else if (graphic == 0x03DB)
+            {
+                body = 0x000C;
+                hue = 0x03EA;
+            }
+            else if (female)
+            {
+                body = 0x000D;
+            }
+            else
+            {
+                body = 0x000C;
+            }
+
+            return (body, hue);
+        }
+
         private static bool IsGargoyleBody(ushort graphic)
         {
             return graphic == 0x029A || graphic == 0x029B
                 || graphic == 0x02B6 || graphic == 0x02B7;
         }
 
-        protected static ushort GetAnimID(ushort mobileGraphic, ushort itemGraphic, ushort animID, bool isfemale)
+        internal static ushort GetAnimID(ushort mobileGraphic, ushort itemGraphic, ushort animID, bool isfemale)
         {
             int offset = isfemale ? Constants.FEMALE_GUMP_OFFSET : Constants.MALE_GUMP_OFFSET;
 

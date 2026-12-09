@@ -10,6 +10,7 @@ using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework.Graphics;
 using SDL3;
+using Sanctuary;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -43,6 +44,84 @@ namespace ClassicUO
         public unsafe void Load(GameController game)
         {
             LoadUOFiles();
+            var tiles = FileManager.TileData.StaticData;
+            if (CampGraphics.Bonfire < tiles.Length)
+            {
+                ref var bonfire = ref tiles[CampGraphics.Bonfire];
+                bonfire.Flags = TileFlag.Impassable;
+                bonfire.Height = CampGraphics.BonfireLogHeight;
+                bonfire.Name = "a bonfire";
+            }
+
+            for (int i = WorldDecorationGraphics.BucsLandingFirst;
+                 i < WorldDecorationGraphics.BucsLandingFirst + WorldDecorationGraphics.BucsLandingCount && i < tiles.Length; i++)
+                tiles[i] = tiles[0x07CD];
+
+            foreach (var tile in BucsShipyardLayout.Tiles())
+            {
+                ref var data = ref tiles[tile.Graphic];
+                data.Flags = tile.Kind == 'W' ? TileFlag.Background | TileFlag.Surface
+                    : tile.Kind == 'B' ? TileFlag.Impassable : TileFlag.Background;
+                data.Height = (byte)(tile.Kind == 'W' ? 1 : tile.Kind == 'B' ? 16 : 0);
+                data.Weight = byte.MaxValue;
+                data.Name = "shipbroker's yard";
+            }
+
+            int hoardEnd = WorldDecorationGraphics.DragonHoardGroundFirst + WorldDecorationGraphics.DragonHoardGroundCount;
+            for (int graphic = WorldDecorationGraphics.DragonHoard; graphic < hoardEnd && graphic < tiles.Length; graphic++)
+            {
+                ref var hoard = ref tiles[graphic];
+                hoard.Flags = TileFlag.Background;
+                hoard.Height = 0;
+                hoard.Weight = byte.MaxValue;
+                hoard.Name = "a dragon's hoard";
+            }
+
+            for (int graphic = WorldDecorationGraphics.DiabloCarpetFirst;
+                graphic < WorldDecorationGraphics.DiabloBloodEnd && graphic < tiles.Length; graphic++)
+            {
+                ref var tile = ref tiles[graphic];
+                tile.Flags = TileFlag.Background;
+                tile.Weight = byte.MaxValue;
+                tile.Height = 0;
+                tile.Name = "ritual floor art";
+            }
+
+            if (WorldDecorationGraphics.LeoricThrone < tiles.Length)
+            {
+                ref var throne = ref tiles[WorldDecorationGraphics.LeoricThrone];
+                throne.Flags = TileFlag.Impassable;
+                throne.Height = WorldDecorationGraphics.LeoricThroneBlockHeight;
+                throne.Weight = byte.MaxValue;
+                throne.Name = "the broken lion throne";
+            }
+
+            if (WorldDecorationGraphics.DiabloLavaBarrier < tiles.Length)
+            {
+                ref var lava = ref tiles[WorldDecorationGraphics.DiabloLavaBarrier];
+                lava.Flags = TileFlag.Impassable;
+                lava.Weight = byte.MaxValue;
+                lava.Height = 20;
+                lava.Name = "lava";
+            }
+
+            for (int id = WorldDecorationGraphics.DaggerMeadow; id < WorldDecorationGraphics.DaggerMeadow + 256 && id < tiles.Length; id++)
+                tiles[id].Flags = TileFlag.Background;
+            for (int id = WorldDecorationGraphics.DaggerHallRoof; id < WorldDecorationGraphics.DaggerGable + 24 && id < tiles.Length; id++)
+                if (WorldDecorationGraphics.IsDaggerRoof((ushort)id))
+                    tiles[id].Flags = TileFlag.Roof;
+
+            for (int graphic = WorldDecorationGraphics.DaggerGroundFirst;
+                graphic <= WorldDecorationGraphics.DaggerMooring && graphic < tiles.Length; graphic++)
+            {
+                ref var tile = ref tiles[graphic];
+                tile.Flags = graphic < WorldDecorationGraphics.DaggerRoofFirst ? TileFlag.Background | TileFlag.Surface
+                    : graphic < WorldDecorationGraphics.DaggerLintel ? TileFlag.Roof
+                    : graphic == WorldDecorationGraphics.DaggerLintel ? 0 : TileFlag.Impassable;
+                tile.Weight = byte.MaxValue;
+                tile.Height = (byte)(tile.Flags == TileFlag.Impassable ? 16 : 0);
+                tile.Name = "Dagger Isle timberwork";
+            }
 
             const int TEXTURE_WIDTH = 512;
             const int TEXTURE_HEIGHT = 1024;

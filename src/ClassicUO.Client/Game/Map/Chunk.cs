@@ -98,6 +98,8 @@ namespace ClassicUO.Game.Map
 
                     ushort tileX = (ushort)(bx + x);
 
+                    if (map.Index == 1)
+                        z = Sanctuary.BucsShipyardLayout.GroundZ(tileX, tileY, z);
                     land.ApplyStretch(map, tileX, tileY, z);
                     land.X = tileX;
                     land.Y = tileY;
@@ -105,6 +107,30 @@ namespace ClassicUO.Game.Map
                     land.UpdateScreenPosition();
 
                     AddGameObject(land, x, y);
+                }
+            }
+
+            if (_world.MapIndex == 1)
+            {
+                foreach (var tile in Sanctuary.BucsShipyardLayout.Blocks[(X, Y)])
+                {
+                    int x = tile.X & 7, y = tile.Y & 7;
+                    var obj = Static.Create(_world, (ushort)tile.Graphic, 0, (y << 3) + x);
+                    obj.X = (ushort)tile.X;
+                    obj.Y = (ushort)tile.Y;
+                    obj.Z = 0;
+                    obj.UpdateScreenPosition();
+                    AddGameObject(obj, x, y);
+                }
+                foreach (var tile in Sanctuary.DaggerVillageLayout.Blocks[(X,Y)])
+                {
+                    int x = tile.At.X & 7, y = tile.At.Y & 7;
+                    var obj = Static.Create(_world, (ushort)tile.Graphic, 0, (y << 3) + x);
+                    obj.X = (ushort)tile.At.X;
+                    obj.Y = (ushort)tile.At.Y;
+                    obj.Z = (sbyte)tile.At.Z;
+                    obj.UpdateScreenPosition();
+                    AddGameObject(obj,x,y);
                 }
             }
 
@@ -126,6 +152,8 @@ namespace ClassicUO.Game.Map
                             continue;
                         }
 
+                        if (_world.MapIndex == 1 && Sanctuary.BucsShipyardLayout.CoversBrush(bx + sb.X, by + sb.Y, sb.Z, sb.Color))
+                            continue;
                         Static staticObject = Static.Create(_world, sb.Color, sb.Hue, pos);
                         staticObject.X = (ushort)(bx + sb.X);
                         staticObject.Y = (ushort)(by + sb.Y);

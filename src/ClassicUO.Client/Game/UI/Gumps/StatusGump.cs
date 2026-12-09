@@ -79,10 +79,7 @@ namespace ClassicUO.Game.UI.Gumps
                     {
                         UIManager.GetGump<BaseHealthBarGump>(World.Player)?.Dispose();
 
-                        if (ProfileManager.CurrentProfile.CustomBarsToggled)
-                            UIManager.Add(new HealthBarGumpCustom(World, World.Player) { X = ScreenCoordinateX, Y = ScreenCoordinateY });
-                        else
-                            UIManager.Add(new HealthBarGump(World, World.Player) { X = ScreenCoordinateX, Y = ScreenCoordinateY });
+                        UIManager.Add(SanctuaryAvatarHealthGump.At(World, ScreenCoordinateX, ScreenCoordinateY));
 
                         if (ProfileManager.CurrentProfile.StatusGumpBarMutuallyExclusive)
                             Dispose();
@@ -105,7 +102,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             StatusGumpBase gump;
 
-            if (ProfileManager.CurrentProfile.UseOldStatusGump)
+            if (!ClassCombatClient.Enabled && ProfileManager.CurrentProfile.UseOldStatusGump)
             {
                 gump = UIManager.GetGump<StatusGumpOld>();
             }
@@ -123,7 +120,7 @@ namespace ClassicUO.Game.UI.Gumps
         {
             StatusGumpBase gump;
 
-            if (Client.Game.UO.Version < ClientVersion.CV_308Z || ProfileManager.CurrentProfile.UseOldStatusGump)
+            if (!ClassCombatClient.Enabled && (Client.Game.UO.Version < ClientVersion.CV_308Z || ProfileManager.CurrentProfile.UseOldStatusGump))
             {
                 gump = new StatusGumpOld(world);
             }
@@ -134,7 +131,11 @@ namespace ClassicUO.Game.UI.Gumps
 
             gump.X = x;
             gump.Y = y;
-
+            if (ClassCombatClient.Enabled)
+            {
+                gump.X = Math.Clamp(x, 0, Math.Max(0, Client.Game.ClientBounds.Width - 584));
+                gump.Y = Math.Clamp(y, 0, Math.Max(0, Client.Game.ClientBounds.Height - 200));
+            }
             return gump;
         }
 
@@ -540,6 +541,15 @@ namespace ClassicUO.Game.UI.Gumps
 
     internal class StatusGumpModern : StatusGumpBase
     {
+        private ClassStatusPanel _classPanel;
+        private uint _nextClassRefresh = Time.Ticks;
+        private void BuildClassStatus()
+        {
+            Clear();
+            Add(new GumpPic(0, 0, 0x2A6C, 0));
+            Add(_classPanel = new ClassStatusPanel(World));
+            _point = new Point(Client.Game.UO.FileManager.Gumps.UseUOPGumps ? 552 : 389, 190);
+        }
         public StatusGumpModern(World world) : base(world)
         {
             Point p = Point.Zero;
@@ -547,6 +557,11 @@ namespace ClassicUO.Game.UI.Gumps
             _labels = new Label[(int) MobileStats.NumStats];
 
             Add(new GumpPic(0, 0, 0x2A6C, 0));
+            if (ClassCombatClient.Enabled)
+            {
+                BuildClassStatus();
+                return;
+            }
 
             if (Client.Game.UO.Version >= ClientVersion.CV_308Z)
             {
@@ -1354,6 +1369,20 @@ namespace ClassicUO.Game.UI.Gumps
                 return;
             }
 
+            if (ClassCombatClient.Enabled)
+            {
+                if (_classPanel == null)
+                {
+                    BuildClassStatus();
+                }
+                if (unchecked((int)(Time.Ticks - _nextClassRefresh)) >= 0)
+                {
+                    _nextClassRefresh = Time.Ticks + 250;
+                    _classPanel.Refresh();
+                }
+                base.Update();
+                return;
+            }
             if (_refreshTime < Time.Ticks)
             {
                 _refreshTime = (long)Time.Ticks + 250;

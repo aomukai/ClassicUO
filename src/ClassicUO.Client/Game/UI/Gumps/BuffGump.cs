@@ -5,11 +5,15 @@ using ClassicUO.Configuration;
 using ClassicUO.Game.Data;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
+using ClassicUO.IO;
+using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.Resources;
 using Microsoft.Xna.Framework;
 using System;
+using System.Collections.Generic;
 using System.Xml;
+using Sanctuary;
 
 namespace ClassicUO.Game.UI.Gumps
 {
@@ -21,6 +25,11 @@ namespace ClassicUO.Game.UI.Gumps
         private ushort _graphic;
         private DataBox _box;
         private int _shiftX, _shiftY;
+        private readonly List<BuffControlEntry> _sanctuaryControls = new();
+        private BuffIcon[] _sanctuaryEffects = [];
+        private uint _target, _selected;
+        private long _nextPoll;
+        private bool _received;
 
         public BuffGump(World world) : base(world, 0, 0)
         {
@@ -56,6 +65,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             _box?.Clear();
             _box?.Children.Clear();
+            _sanctuaryControls.Clear();
 
             Clear();
 
@@ -105,6 +115,21 @@ namespace ClassicUO.Game.UI.Gumps
                     _box.Add(new BuffControlEntry(World.Player.BuffIcons[k.Key]));
                 }
             }
+            foreach (var icon in _sanctuaryEffects)
+            {
+                if (icon.Timer != 0xFFFF_FFFF && icon.Timer <= Time.Ticks)
+                    continue;
+                if (icon.OnTarget && World.Mobiles.GetValueOrDefault(_target) is not { IsDead: false })
+                    continue;
+                var entry = new BuffControlEntry(icon);
+                if (!entry.IsDisposed)
+                {
+                    _box.Add(entry);
+                    _sanctuaryControls.Add(entry);
+                }
+            }
+            if (_received && _box.Children.Count == 0)
+                _background.SetTooltip(SanctuaryLocalization.Ui("No active effects", "Keine aktiven Effekte", "有効な効果なし"));
 
             _background.Graphic = _graphic;
             _background.X = 0;
@@ -139,38 +164,95 @@ namespace ClassicUO.Game.UI.Gumps
             BuildGump();
         }
 
+        internal void ShowSanctuaryEffects(uint target, BuffIcon[] effects)
+        {
+            bool rebuild = !_received || _target != target || _sanctuaryControls.Count != effects.Length;
+            _received = true;
+            _target = target;
+            _sanctuaryEffects = effects;
+            if (!rebuild)
+            {
+                for (int i = 0; i < effects.Length; i++)
+                {
+                    if (!_sanctuaryControls[i].Refresh(effects[i]))
+                    {
+                        rebuild = true;
+                        break;
+                    }
+                }
+            }
+            if (rebuild)
+                RequestUpdateContents();
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            if (!World.InGame || World.Player is not { SanctuaryNpcInteraction: true })
+                return;
+
+            uint selected = World.TargetManager.LastAttack;
+            if (World.Mobiles.GetValueOrDefault(selected) is not { IsDead: false })
+                selected = World.TargetManager.SelectedTarget;
+            if (World.Mobiles.GetValueOrDefault(selected) is not { IsDead: false })
+                selected = World.TargetManager.LastTargetInfo.Serial;
+            if (_sanctuaryControls.Exists(entry => entry.Icon.OnTarget)
+                && World.Mobiles.GetValueOrDefault(_target) is not { IsDead: false })
+                RequestUpdateContents();
+
+            if (Time.Ticks < _nextPoll && selected == _selected)
+                return;
+            _nextPoll = Time.Ticks + 400;
+            _selected = selected;
+            using var writer = new StackDataWriter(StatusEffectProtocol.RequestLength);
+            writer.WriteUInt8(0xBF);
+            writer.WriteUInt16BE(StatusEffectProtocol.RequestLength);
+            writer.WriteUInt16BE(PortraitProtocol.SubCommand);
+            writer.WriteUInt8(PortraitProtocol.Version);
+            writer.WriteUInt8(StatusEffectProtocol.Snapshot);
+            writer.WriteUInt32BE(selected);
+            writer.WriteUInt8(_received ? (byte)0 : (byte)1);
+            NetClient.Socket.Send(writer.BufferWritten);
+        }
+
         private void UpdateElements()
         {
             int count = _box.Children.Count;
+            var viewport = Client.Game.ClientBounds;
+            bool horizontal = _direction is GumpDirection.LEFT_HORIZONTAL or GumpDirection.RIGHT_HORIZONTAL;
+            int perLine = _sanctuaryControls.Count == 0 ? int.MaxValue
+                : Math.Max(1, ((horizontal ? viewport.Width : viewport.Height) - 110) / 31);
 
             // Position icons at their natural locations
-            for (int i = 0, offset = 0; i < count; i++, offset += 31)
+            for (int i = 0; i < count; i++)
             {
                 Control e = _box.Children[i];
+                int offset = i % perLine * 31;
+                int wrap = i / perLine * 31;
 
                 switch (_direction)
                 {
                     case GumpDirection.LEFT_VERTICAL:
-                        e.X = 25;
+                        e.X = 25 + wrap;
                         e.Y = 26 + offset;
 
                         break;
 
                     case GumpDirection.LEFT_HORIZONTAL:
                         e.X = 26 + offset;
-                        e.Y = 5;
+                        e.Y = 5 + wrap;
 
                         break;
 
                     case GumpDirection.RIGHT_VERTICAL:
-                        e.X = 5;
+                        e.X = 5 + wrap;
                         e.Y = _background.Height - 48 - offset;
 
                         break;
 
                     case GumpDirection.RIGHT_HORIZONTAL:
                         e.X = _background.Width - 48 - offset;
-                        e.Y = 5;
+                        e.Y = 5 + wrap;
 
                         break;
                 }
@@ -232,6 +314,15 @@ namespace ClassicUO.Game.UI.Gumps
 
             _box.Width = boxW;
             _box.Height = boxH;
+            if (_sanctuaryControls.Count != 0)
+            {
+                int x = Math.Clamp(X, 0, Math.Max(0, viewport.Width - Math.Max(boxW, _background.X + _background.Width)));
+                int y = Math.Clamp(Y, 0, Math.Max(0, viewport.Height - Math.Max(boxH, _background.Y + _background.Height)));
+                _shiftX += x - X;
+                _shiftY += y - Y;
+                X = x;
+                Y = y;
+            }
         }
 
         public override void OnButtonClick(int buttonID)
@@ -286,7 +377,8 @@ namespace ClassicUO.Game.UI.Gumps
             private byte _alpha;
             private bool _decreaseAlpha;
             private readonly RenderedText _gText;
-            private float _updateTooltipTime;
+            private long _updateTooltipTime;
+            private string TooltipText => Icon.IsSanctuary ? Icon.Text : $"{Icon.Text}\nID: {Icon.Type}";
 
             public BuffControlEntry(BuffIcon icon) : base(0, 0, icon.Graphic, 0)
             {
@@ -312,11 +404,35 @@ namespace ClassicUO.Game.UI.Gumps
                 AcceptMouseInput = true;
                 WantUpdateSize = false;
                 CanMove = true;
+                if (icon.IsSanctuary)
+                {
+                    Width = Height = 28;
+                    ContainsByBounds = true;
+                }
 
-                SetTooltip(icon.Text + $"\nID: {icon.Type}");
+                SetTooltip(TooltipText, icon.IsSanctuary ? 270 : 0);
             }
 
-            public BuffIcon Icon { get; }
+            public BuffIcon Icon { get; private set; }
+
+            public bool Refresh(BuffIcon icon)
+            {
+                if (Icon == null || Icon.Graphic != icon.Graphic || Icon.OnTarget != icon.OnTarget || Icon.Harmful != icon.Harmful)
+                    return false;
+                bool changed = Icon.Text != icon.Text || (Icon.Timer == 0xFFFF_FFFF) != (icon.Timer == 0xFFFF_FFFF);
+                Icon = icon;
+                if (icon.Timer == 0xFFFF_FFFF || icon.Timer - Time.Ticks >= 10000)
+                {
+                    _alpha = 0xFF;
+                    _decreaseAlpha = true;
+                }
+                if (changed)
+                {
+                    _updateTooltipTime = 0;
+                    SetTooltip(TooltipText, 270);
+                }
+                return true;
+            }
 
             public override void Update()
             {
@@ -324,7 +440,7 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (!IsDisposed && Icon != null)
                 {
-                    int delta = (int)(Icon.Timer - Time.Ticks);
+                    long delta = Icon.Timer == 0xFFFF_FFFF ? 0 : Icon.Timer - Time.Ticks;
 
                     if (_updateTooltipTime < Time.Ticks && delta > 0)
                     {
@@ -333,14 +449,14 @@ namespace ClassicUO.Game.UI.Gumps
                         SetTooltip(
                             string.Format(
                                 ResGumps.TimeLeft,
-                                Icon.Text + $"\nID: {Icon.Type}",
+                                TooltipText,
                                 span.Hours,
                                 span.Minutes,
                                 span.Seconds
-                            )
+                            ), Icon.IsSanctuary ? 270 : 0
                         );
 
-                        _updateTooltipTime = (float)Time.Ticks + 1000;
+                        _updateTooltipTime = Time.Ticks + 1000;
 
                         if (span.Hours > 0)
                         {
@@ -364,7 +480,7 @@ namespace ClassicUO.Game.UI.Gumps
                         else
                         {
                             int alpha = _alpha;
-                            int addVal = (10000 - delta) / 600;
+                            int addVal = (int)((10000 - delta) / 600);
 
                             if (_decreaseAlpha)
                             {
@@ -408,20 +524,33 @@ namespace ClassicUO.Game.UI.Gumps
                     (
                         (batcher) =>
                         {
-                            batcher.Draw(texture, new Vector2(x, y), sourceRectangle, hueVector, layerDepth);
+                            if (Icon.IsSanctuary)
+                                batcher.Draw(texture, new Rectangle(x, y, Width, Height - 2), sourceRectangle, hueVector, layerDepth);
+                            else
+                                batcher.Draw(texture, new Vector2(x, y), sourceRectangle, hueVector, layerDepth);
                             return true;
                         }
                     );
+                    if (Icon.IsSanctuary)
+                    {
+                        var color = Icon.Harmful ? new Color(200, 76, 65) : new Color(107, 168, 110);
+                        var marker = SolidColorTextureCache.GetTexture(color);
+                        renderLists.AddGumpNoAtlas(batcher =>
+                        {
+                            batcher.Draw(marker, new Rectangle(x, y + Height - 2, Width, 2), null, hueVector, layerDepth);
+                            return true;
+                        });
+                    }
                     if (
                         ProfileManager.CurrentProfile != null
-                        && ProfileManager.CurrentProfile.BuffBarTime
+                        && ProfileManager.CurrentProfile.BuffBarTime && Icon.Timer != 0xFFFF_FFFF
                     )
                     {
                         renderLists.AddGumpNoAtlas
                     (
                         (batcher) =>
                         {
-                            _gText.Draw(batcher, x - 3, y + sourceRectangle.Height / 2 - 3, hueVector.Z);
+                            _gText.Draw(batcher, x - 3, y + Height / 2 - 3, hueVector.Z);
                             return true;
                         }
                     );

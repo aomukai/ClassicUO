@@ -30,6 +30,9 @@ namespace ClassicUO.Assets
         private const int MAX_HTML_TEXT_HEIGHT = 18;
         private const byte NOPRINT_CHARS = 32;
         private const float ITALIC_FONT_KOEFFICIENT = 3.3f;
+        private const int NativeUnicodeFontCount = 20;
+        public const byte SanctuaryBookFont = 19;
+        public const byte SanctuaryBlackletterFont = NativeUnicodeFontCount;
 
         public struct Margin
         {
@@ -72,8 +75,8 @@ namespace ClassicUO.Assets
 
         private FontCharacterData[,] _fontDataASCII;
         private FontCharacterDataUnicode[,] _fontDataUNICODE;
-        private readonly UOFile[] _unicodeFontAddress = new UOFile[20];
-        private readonly long[] _unicodeFontSize = new long[20];
+        private readonly UOFile[] _unicodeFontAddress = new UOFile[SanctuaryBlackletterFont + 1];
+        private readonly long[] _unicodeFontSize = new long[SanctuaryBlackletterFont + 1];
         private readonly VisitedUrlCache _visitedUrls = new VisitedUrlCache(1024);
         private readonly int[] _offsetCharTable = { 2, 0, 2, 2, 0, 0, 2, 2, 0, 0 };
         private readonly int[] _offsetSymbolTable = { 1, 0, 1, 1, -1, 0, 1, 1, 0, 0 };
@@ -116,7 +119,7 @@ namespace ClassicUO.Assets
         {
             UOFileMul fonts = new UOFileMul(FileManager.GetUOFilePath("fonts.mul"));
 
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < NativeUnicodeFontCount; i++)
             {
                 string path = FileManager.GetUOFilePath(
                     "unifont" + (i == 0 ? "" : i.ToString()) + ".mul"
@@ -127,6 +130,13 @@ namespace ClassicUO.Assets
                     _unicodeFontAddress[i] = new UOFileMul(path);
                 }
             }
+
+            string bookFont = Path.Combine(AppContext.BaseDirectory, "SanctuaryFonts", "Book.mul");
+            if (File.Exists(bookFont))
+                _unicodeFontAddress[SanctuaryBookFont] = new UOFileMul(bookFont);
+            string blackletterFont = Path.Combine(AppContext.BaseDirectory, "SanctuaryFonts", "Blackletter.mul");
+            if (File.Exists(blackletterFont))
+                _unicodeFontAddress[SanctuaryBlackletterFont] = new UOFileMul(blackletterFont);
 
             int fontHeaderSize = sizeof(FontHeader);
             FontCount = 0;
@@ -296,7 +306,7 @@ namespace ClassicUO.Assets
 
         public bool UnicodeFontExists(byte font)
         {
-            return font < 20 && _unicodeFontAddress[font] != null;
+            return font < _unicodeFontAddress.Length && _unicodeFontAddress[font] != null;
         }
 
         /// <summary> Get the index in ASCII fonts of a character. </summary>
@@ -1177,7 +1187,7 @@ namespace ClassicUO.Assets
             ushort flags
         )
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null || str.IsEmpty)
+            if (!UnicodeFontExists(font) || str.IsEmpty)
             {
                 return string.Empty;
             }
@@ -1263,7 +1273,7 @@ namespace ClassicUO.Assets
 
         public int GetWidthUnicode(byte font, string str)
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null || string.IsNullOrEmpty(str))
+            if (!UnicodeFontExists(font) || string.IsNullOrEmpty(str))
             {
                 return 0;
             }
@@ -1273,7 +1283,7 @@ namespace ClassicUO.Assets
 
         private int GetWidthUnicode(byte font, ReadOnlySpan<char> str)
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null || str.IsEmpty)
+            if (!UnicodeFontExists(font) || str.IsEmpty)
             {
                 return 0;
             }
@@ -1305,7 +1315,7 @@ namespace ClassicUO.Assets
 
         public int GetCharWidthUnicode(byte font, char c)
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null || c == 0 || c == '\r')
+            if (!UnicodeFontExists(font) || c == 0 || c == '\r')
             {
                 return 0;
             }
@@ -1334,7 +1344,7 @@ namespace ClassicUO.Assets
         )
         {
             if (
-                font >= 20 || _unicodeFontAddress[font] == null || string.IsNullOrEmpty(text)
+                !UnicodeFontExists(font) || string.IsNullOrEmpty(text)
             )
             {
                 return 0;
@@ -1383,7 +1393,7 @@ namespace ClassicUO.Assets
             _htmlStatus.BackgroundColor = 0;
             _htmlStatus.Margins = Margin.Empty;
 
-            if (font >= 20 || _unicodeFontAddress[font] == null)
+            if (!UnicodeFontExists(font))
             {
                 return null;
             }
@@ -1673,7 +1683,7 @@ namespace ClassicUO.Assets
             bool saveHitmap
         )
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null)
+            if (!UnicodeFontExists(font))
             {
                 return FontInfo.Empty;
             }
@@ -3518,7 +3528,7 @@ namespace ClassicUO.Assets
             ushort flags
         )
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null || string.IsNullOrEmpty(str))
+            if (!UnicodeFontExists(font) || string.IsNullOrEmpty(str))
             {
                 return 0;
             }
@@ -3577,7 +3587,7 @@ namespace ClassicUO.Assets
                     break;
             }
 
-            if (font >= 20 || _unicodeFontAddress[font] == null || string.IsNullOrEmpty(str))
+            if (!UnicodeFontExists(font) || string.IsNullOrEmpty(str))
             {
                 return (x, y);
             }
@@ -3852,7 +3862,7 @@ namespace ClassicUO.Assets
         /// </summary>
         public SingleGlyphInfo RenderSingleGlyphUnicode(byte font, char c, bool hasBorder, bool isSolid, bool isItalic = false, uint charcolor = 0)
         {
-            if (font >= 20 || _unicodeFontAddress[font] == null)
+            if (!UnicodeFontExists(font))
                 return SingleGlyphInfo.Empty;
 
             if (c == ' ')

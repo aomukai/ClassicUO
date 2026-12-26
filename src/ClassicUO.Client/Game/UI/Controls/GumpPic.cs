@@ -6,6 +6,8 @@ using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.Utility;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Sanctuary;
 using System.Collections.Generic;
 
 namespace ClassicUO.Game.UI.Controls
@@ -44,6 +46,27 @@ namespace ClassicUO.Game.UI.Controls
         public ushort Hue { get; set; }
         public bool IsPartialHue { get; set; }
 
+        // Mirrors the gump artwork inside its own frame. Paperdoll equipment gumps are
+        // authored for the right hand, so books carried in the shield hand reuse the
+        // same art with this flag instead of needing a second set of graphics. The
+        // mirror axis is the paperdoll figure, not the centre of the 260-wide gump
+        // canvas, so the control also shifts by the difference.
+        private bool _flipHorizontally;
+
+        public bool FlipHorizontally
+        {
+            get => _flipHorizontally;
+            set
+            {
+                _flipHorizontally = value;
+
+                if (value)
+                {
+                    X += PaperdollBookGraphics.PaperdollOffHandShiftX(Width);
+                }
+            }
+        }
+
 
         public override bool Contains(int x, int y)
         {
@@ -54,7 +77,13 @@ namespace ClassicUO.Game.UI.Controls
                 return false;
             }
 
-            if (Client.Game.UO.Gumps.PixelCheck(Graphic, x - Offset.X, y - Offset.Y))
+            int sourceX = x - Offset.X;
+            if (FlipHorizontally)
+            {
+                sourceX = Width - sourceX - 1;
+            }
+
+            if (Client.Game.UO.Gumps.PixelCheck(Graphic, sourceX, y - Offset.Y))
             {
                 return true;
             }
@@ -141,13 +170,29 @@ namespace ClassicUO.Game.UI.Controls
                 renderLists.AddGumpWithAtlas(
                     batcher =>
                     {
-                        batcher.Draw(
-                            texture,
-                            new Rectangle(x, y, Width, Height),
-                            sourceRectangle,
-                            hueVector,
-                            layerDepth
-                        );
+                        if (FlipHorizontally)
+                        {
+                            batcher.Draw(
+                                texture,
+                                new Rectangle(x, y, Width, Height),
+                                sourceRectangle,
+                                hueVector,
+                                0f,
+                                Vector2.Zero,
+                                SpriteEffects.FlipHorizontally,
+                                layerDepth
+                            );
+                        }
+                        else
+                        {
+                            batcher.Draw(
+                                texture,
+                                new Rectangle(x, y, Width, Height),
+                                sourceRectangle,
+                                hueVector,
+                                layerDepth
+                            );
+                        }
                         return true;
                     });
             }

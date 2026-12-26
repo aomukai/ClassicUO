@@ -16,6 +16,7 @@
     <Compile Include="../../../../shared/SkeletonAppearance.cs" Link="SkeletonAppearance.cs" />
     <Compile Include="../../../../shared/TokunoAppearance.cs" Link="TokunoAppearance.cs" />
     <Compile Include="../../../../shared/DruidFormVisualProtocol.cs" Link="DruidFormVisualProtocol.cs" />
+    <Compile Include="../../../../shared/ClassTomeGraphics.cs" Link="ClassTomeGraphics.cs" />
   </ItemGroup>
 
 </Project>

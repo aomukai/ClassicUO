@@ -217,6 +217,11 @@ namespace ClassicUO.Game.GameObjects
                 return false;
             }
 
+            if (ProfileManager.CurrentProfile.HideLootedCorpses && ClassLootClient.IsEmpty(Serial))
+            {
+                return false;
+            }
+
             posX += 22;
             posY += 22;
 

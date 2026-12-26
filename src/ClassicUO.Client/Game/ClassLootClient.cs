@@ -16,12 +16,14 @@ internal static class ClassLootClient
     private static uint _nextPoll;
     public static IReadOnlyList<uint> Items => _items;
     public static bool Open { get; private set; }
+    public static uint OwnCorpse { get; private set; }
     public static void Reset()
     {
         _empty.Clear();
         _cryptChests.Clear();
         _items.Clear();
         Open = false;
+        OwnCorpse = 0;
         _nextPoll = Time.Ticks;
     }
     public static bool IsEmpty(uint serial) => ClassCombatClient.Enabled && _empty.Contains(serial);
@@ -44,14 +46,6 @@ internal static class ClassLootClient
         Send(LootRequest.TakeChestGold, item);
         return true;
     }
-    public static void Close()
-    {
-        if (Open)
-        {
-            Open = false;
-            Send(LootRequest.Close);
-        }
-    }
     public static void Receive(World world, ref StackDataReader reader)
     {
         if (!world.InGame || reader.Remaining < LootProtocol.ChestAnnouncementLength || reader.ReadUInt8() != LootProtocol.Version)
@@ -71,10 +65,12 @@ internal static class ClassLootClient
         uint anchor = reader.ReadUInt32BE();
         int count = reader.ReadUInt8();
         int itemCount = reader.ReadUInt16BE();
+        uint own = reader.ReadUInt32BE();
         if (count > LootProtocol.MaxCorpses || itemCount > LootProtocol.MaxItems || reader.Remaining != count * 5 + itemCount * 4)
         {
             return;
         }
+        OwnCorpse = own;
         _empty.Clear();
         for (var i = 0; i < count; i++)
         {

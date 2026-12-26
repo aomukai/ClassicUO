@@ -73,6 +73,9 @@ namespace ClassicUO.Game.UI.Controls
             }
         }
 
+        private static bool IsOffHandBook(Layer layer, ushort graphic) =>
+            layer == Layer.TwoHanded && PaperdollBookGraphics.IsBook(graphic);
+
         private bool CaptureAppearance(Mobile mobile)
         {
             var body = new BodyAppearance(mobile.Graphic, mobile.Hue, mobile.IsFemale);
@@ -192,6 +195,7 @@ namespace ClassicUO.Game.UI.Controls
                         )
                         {
                             AcceptMouseInput = true,
+                            FlipHorizontally = IsOffHandBook(layer, equipItem.Graphic),
                             IsPartialHue = equipItem.ItemData.IsPartialHue,
                             CanLift =
                                 _paperDollGump.World.InGame
@@ -229,6 +233,7 @@ namespace ClassicUO.Game.UI.Controls
                         )
                         {
                             AcceptMouseInput = true,
+                            FlipHorizontally = IsOffHandBook(layer, Client.Game.UO.GameCursor.ItemHold.Graphic),
                             IsPartialHue = Client.Game.UO.GameCursor.ItemHold.IsPartialHue,
                             Alpha = 0.5f
                         }

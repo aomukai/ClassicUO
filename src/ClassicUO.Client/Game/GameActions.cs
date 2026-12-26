@@ -221,6 +221,13 @@ namespace ClassicUO.Game
                 return false;
             }
 
+            // Corpses are click-through in class mode; loot arrives via the nearby grid
+            // and only your own corpse still answers gump clicks for recovery.
+            if (ClassCombatClient.Enabled && item.Serial != ClassLootClient.OwnCorpse)
+            {
+                return true;
+            }
+
             world.Player.ManualOpenedCorpses.Add(serial);
             DoubleClick(world, serial);
 

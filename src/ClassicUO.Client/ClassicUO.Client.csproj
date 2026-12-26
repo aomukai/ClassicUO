@@ -36,6 +36,7 @@
     <Compile Include="../../../../shared/CombatProtocol.cs" Link="Game/Data/CombatProtocol.cs" />
     <Compile Include="../../../../shared/ClassAbilities.cs" Link="Game/Data/ClassAbilities.cs" />
     <Compile Include="../../../../shared/ClassSkillIcons.cs" Link="Game/Data/ClassSkillIcons.cs" />
+    <Compile Include="../../../../shared/PaperdollBookGraphics.cs" Link="Sanctuary/PaperdollBookGraphics.cs" />
     <Content Include="../../../../art/skill-icons/gumps/*.gump" Link="Data/Sanctuary/Gumps/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../../../art/player-ui/*.png" LogicalName="Sanctuary.UI.%(Filename)%(Extension)" />

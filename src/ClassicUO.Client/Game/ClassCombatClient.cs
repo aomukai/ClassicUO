@@ -190,7 +190,7 @@ internal static partial class ClassCombatClient
     }
     public static void ConsiderCorpseFallback(Item corpse, Microsoft.Xna.Framework.Rectangle bounds)
     {
-        if (Enabled && corpse.IsCorpse && !corpse.World.TargetManager.IsTargeting
+        if (Enabled && corpse.IsCorpse && corpse.World.TargetManager.IsTargeting
             && corpse.World.CustomHouseManager == null && !Client.Game.UO.GameCursor.ItemHold.Enabled)
         {
             ConsiderBodyFallback(corpse, bounds);
@@ -413,7 +413,6 @@ internal static partial class ClassCombatClient
         if (!Enabled || world.Player.IsDead || MovementOnly || Recovering || (!UIManager.IsMouseOverWorld && !SkillBindingProtocol.IsUtility(ability))
             || UIManager.IsDragging || world.TargetManager.IsTargeting || world.CustomHouseManager != null
             || Client.Game.UO.GameCursor.ItemHold.Enabled
-            || ability is not (CombatAbility.CorpseExplosion or CombatAbility.PoisonExplosion or CombatAbility.FindItem) && ClassAbilities.CorpseTarget(ability) && SelectedObject.Object is not Item { IsCorpse: true }
             || ClassAbilities.ItemTarget(ability) && SelectedObject.Object is not Item { IsCorpse: false }) { return false; }
         if (SkillBindingProtocol.IsUtility(ability))
         {
@@ -431,7 +430,7 @@ internal static partial class ClassCombatClient
             return true;
         if (!ClassBeltClient.TryAim(world, out var x, out var y, out var z)) { return false; }
         uint target = ClassAbilities.DemonSummon(ability)
-            || ability is CombatAbility.CorpseExplosion or CombatAbility.PoisonExplosion or CombatAbility.FindItem
+            || ability is CombatAbility.CorpseExplosion or CombatAbility.PoisonExplosion or CombatAbility.FindItem or CombatAbility.Revive or CombatAbility.FindPotion or CombatAbility.GrimWard or CombatAbility.Engorge
             || ability == CombatAbility.BonePrison && SelectedObject.Object is not Mobile
             || ability == CombatAbility.Raven && (SelectedObject.Object is not Mobile ravenTarget || !SpellTarget(ability, ravenTarget))
             ? 0 : SelectedObject.Object is Entity entity ? entity.Serial : 0;
@@ -495,7 +494,9 @@ internal static partial class ClassCombatClient
             Send(CombatRequest.HoldAttack, ability: Left);
             return true;
         }
-        if (obj is Item { IsCorpse: true } corpse)
+        // Monster corpses are click-through; loot arrives via the nearby grid.
+        // Only your own corpse keeps its recovery trigger outside targeting.
+        if (obj is Item { IsCorpse: true } corpse && corpse.Serial == ClassLootClient.OwnCorpse)
         {
             Stop(world);
             ClassLootClient.OpenCorpse(corpse.Serial);
@@ -976,7 +977,8 @@ internal static partial class ClassCombatClient
         }
         if (ClassAbilities.CorpseTarget(_heldAbility))
         {
-            if (SelectedObject.Object is Item { IsCorpse: true } corpse) { Send(CombatRequest.HoldCast, corpse.Serial, _heldAbility, corpse.X, corpse.Y, corpse.Z); }
+            // The server resolves the nearest usable corpse at the aim point.
+            SendPointAim(world, CombatRequest.HoldCast, _heldAbility);
             return;
         }
         if (_heldUnit != 0)

@@ -315,6 +315,7 @@ namespace ClassicUO.Game.GameObjects
                             drawY + 10,
                             hueVec,
                             IsFlipped,
+                            IsFlipped,
                             animIndex,
                             true,
                             graphic,
@@ -339,6 +340,7 @@ namespace ClassicUO.Game.GameObjects
                             drawX,
                             drawY,
                             hueVec,
+                            IsFlipped,
                             IsFlipped,
                             animIndex,
                             true,
@@ -367,6 +369,7 @@ namespace ClassicUO.Game.GameObjects
                         drawX,
                         drawY,
                         hueVec,
+                        IsFlipped,
                         IsFlipped,
                         animIndex,
                         false,
@@ -436,6 +439,7 @@ namespace ClassicUO.Game.GameObjects
                         drawY,
                         hueVec,
                         IsFlipped,
+                        IsFlipped,
                         animIndex,
                         true,
                         graphic,
@@ -453,6 +457,60 @@ namespace ClassicUO.Game.GameObjects
                 }
             }
 
+            // A Warlock pair keeps its weapon in the prominent front hand and its shield-hand book
+            // behind the body. Drawing the book before the body (and before the equipment pass)
+            // leaves the book half-occluded and lets the weapon paint last, independent of frame.
+            Item pairedBook = isHuman ? FindPairedOffHandBook() : null;
+            if (pairedBook != null && !IsCovered(this, Layer.TwoHanded))
+            {
+                ushort bookGraphic = pairedBook.ItemData.AnimID;
+                if (bookGraphic != 0)
+                {
+                    if (isGargoyle)
+                    {
+                        FixGargoyleEquipments(ref bookGraphic);
+                    }
+
+                    if (Client.Game.UO.FileManager.Animations.EquipConversions.TryGetValue(Graphic, out var map)
+                        && map.TryGetValue(pairedBook.ItemData.AnimID, out EquipConvData data))
+                    {
+                        _equipConvData = data;
+                        bookGraphic = data.Graphic;
+                    }
+
+                    // Animation directions 0 and 2 are the toward-camera diagonals, where the
+                    // shield-hand book would otherwise spill out from under the weapon arm.
+                    // The body fully covers the book in those facings, so leave it undrawn.
+                    if (dir != 0 && dir != 2)
+                    {
+                        DrawInternal(
+                            batcher,
+                            this,
+                            pairedBook,
+                            drawX,
+                            drawY,
+                            hueVec,
+                            !IsFlipped,
+                            IsFlipped,
+                            animIndex,
+                            false,
+                            bookGraphic,
+                            isGargoyle ? GetGroupForAnimation(this, bookGraphic, true) : animGroup,
+                            dir,
+                            isHuman,
+                            true,
+                            false,
+                            isGargoyle,
+                            depth,
+                            0,
+                            overridedHue,
+                            charSitting
+                        );
+                    }
+                    _equipConvData = null;
+                }
+            }
+
             DrawInternal(
                 batcher,
                 this,
@@ -460,6 +518,7 @@ namespace ClassicUO.Game.GameObjects
                 drawX,
                 drawY,
                 hueVec,
+                IsFlipped,
                 IsFlipped,
                 animIndex,
                 false,
@@ -513,6 +572,11 @@ namespace ClassicUO.Game.GameObjects
                         continue;
                     }
 
+                    if (layer == Layer.TwoHanded && pairedBook != null)
+                    {
+                        continue;
+                    }
+
                     if (isHuman)
                     {
                         if (IsCovered(this, layer))
@@ -550,6 +614,9 @@ namespace ClassicUO.Game.GameObjects
                                 drawX,
                                 drawY,
                                 hueVec,
+                                layer == Layer.TwoHanded && PaperdollBookGraphics.IsBook(item.Graphic)
+                                    ? !IsFlipped
+                                    : IsFlipped,
                                 IsFlipped,
                                 animIndex,
                                 false,
@@ -907,6 +974,21 @@ namespace ClassicUO.Game.GameObjects
             return true;
         }
 
+        // A Warlock pairing a weapon with a shield-hand book is drawn as book-behind-body then
+        // weapon-on-top. The layer is otherwise the ordinary shield slot, so a lone book or shield
+        // stays on the stock path.
+        private Item FindPairedOffHandBook()
+        {
+            Item book = FindItemByLayer(Layer.TwoHanded);
+            if (book == null || !PaperdollBookGraphics.IsBook(book.Graphic))
+            {
+                return null;
+            }
+
+            Item weapon = FindItemByLayer(Layer.OneHanded);
+            return weapon != null && weapon.ItemData.IsWeapon && weapon.ItemData.AnimID != 0 ? book : null;
+        }
+
         private static void DrawInternal(
             UltimaBatcher2D batcher,
             Mobile owner,
@@ -915,6 +997,7 @@ namespace ClassicUO.Game.GameObjects
             int y,
             Vector3 hueVec,
             bool mirror,
+            bool flip,
             byte frameIndex,
             bool hasShadow,
             ushort id,
@@ -997,7 +1080,7 @@ namespace ClassicUO.Game.GameObjects
                     spriteInfo.Texture,
                     new Vector2(x, y),
                     spriteInfo.UV,
-                    mirror,
+                    flip,
                     depth,
                     scale
                 );
@@ -1048,7 +1131,7 @@ namespace ClassicUO.Game.GameObjects
                             rect,
                             mod,
                             hueVec,
-                            mirror,
+                            flip,
                             depth + 1f
                         );
                     }
@@ -1074,7 +1157,7 @@ namespace ClassicUO.Game.GameObjects
                                 0f,
                                 Vector2.Zero,
                                 scale,
-                                mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
+                                flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None,
                                 depth + 1f + (i * tiles)
                             );
 
@@ -1101,7 +1184,7 @@ namespace ClassicUO.Game.GameObjects
                             var where = new Vector2(x + (width - glow.UV.Width) / 2f, y + (height - glow.UV.Height) / 2f);
                             var ink = ShaderHueTranslator.GetHueVector(0, false, owner.AlphaHue / 255f);
                             batcher.Draw(glow.Texture, where, glow.UV, ink, 0f, Vector2.Zero, 1,
-                                mirror ? SpriteEffects.FlipHorizontally : SpriteEffects.None, depth + 3.1f);
+                                flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None, depth + 3.1f);
                         }
                     }
 

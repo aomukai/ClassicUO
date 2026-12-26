@@ -98,7 +98,7 @@ internal sealed class SanctuaryCharacterStats : Control
             CompanionEquipmentStyle.Crossbow => "Crossbows",
             CompanionEquipmentStyle.Sword => "Swords",
             CompanionEquipmentStyle.MaceAndShield => "Maces and shields",
-            CompanionEquipmentStyle.DualAxes => "Axes, up to two",
+            CompanionEquipmentStyle.DualTwoHandedSwords => "Two-handed swords, up to two",
             CompanionEquipmentStyle.NinjaWeapons => "Ninja weapons",
             CompanionEquipmentStyle.TwoHandedSwords => "Two-handed swords",
             CompanionEquipmentStyle.Staff => "Staves",
@@ -107,7 +107,7 @@ internal sealed class SanctuaryCharacterStats : Control
         Row(left, 193, "Armour", () => _companionStats?.Style switch
         {
             CompanionEquipmentStyle.Bow or CompanionEquipmentStyle.Crossbow
-                or CompanionEquipmentStyle.MaceAndShield or CompanionEquipmentStyle.DualAxes => "Up to medium",
+                or CompanionEquipmentStyle.MaceAndShield or CompanionEquipmentStyle.DualTwoHandedSwords => "Up to medium",
             CompanionEquipmentStyle.Sword or CompanionEquipmentStyle.NinjaWeapons or CompanionEquipmentStyle.TwoHandedSwords => "Any weight",
             _ => "—"
         });

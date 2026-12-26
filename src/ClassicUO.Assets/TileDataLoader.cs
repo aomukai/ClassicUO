@@ -2,6 +2,7 @@
 
 using ClassicUO.IO;
 using ClassicUO.Utility;
+using Sanctuary;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -77,6 +78,17 @@ namespace ClassicUO.Assets
 
             _landData = [.. landTiles];
             _staticData = [.. staticTiles];
+
+            // Sanctuary class tomes: the server equips them on Layer.TwoHanded (shield), while
+            // their stock tiledata layer is 1 (OneHanded). Force layer 2 here so every reader
+            // (equip request, paperdoll, container) matches the server and wand+tome works.
+            foreach (var art in ClassTomeGraphics.Arts)
+            {
+                if (art < _staticData.Length)
+                {
+                    _staticData[art].Layer = ClassTomeGraphics.ShieldLayer;
+                }
+            }
 
 
             //path = Path.Combine(FileManager.UoFolderPath, "tileart.uop");

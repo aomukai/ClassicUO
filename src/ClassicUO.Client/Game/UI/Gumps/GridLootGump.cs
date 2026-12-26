@@ -268,10 +268,6 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Dispose()
         {
-            if (_nearby)
-            {
-                ClassLootClient.Close();
-            }
             if (_corpse != null)
             {
                 if (_corpse == SelectedObject.CorpseObject)

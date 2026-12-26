@@ -21,6 +21,11 @@ namespace ClassicUO.Game
 
         public static void Select(GameObject obj)
         {
+            // Corpses are click-through unless the player is targeting one with a corpse skill
+            // or hovering their own corpse to trigger recovery.
+            if (obj is Item { IsCorpse: true } corpse && ClassCombatClient.Enabled && !corpse.World.TargetManager.IsTargeting
+                && corpse.Serial != ClassLootClient.OwnCorpse)
+                return;
             float depth = obj.CalculateDepthZ();
             if (Object is not GameObject previous || depth >= previous.CalculateDepthZ())
                 Object = obj;
